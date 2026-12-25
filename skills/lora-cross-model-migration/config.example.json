@@ -1,0 +1,17 @@
+{
+  "comfyui_dir": "/path/to/ComfyUI",
+  "comfyui_python": "/path/to/ComfyUI/venv/bin/python",
+  "models_dir": "/path/to/ComfyUI/models",
+  "sd_scripts_dir": "/path/to/sd-scripts",
+  "extra_site_dir": "",
+  "python_venv": "/path/to/kohya/venv/bin/python",
+  "python_train": "/path/to/train/venv/bin/python",
+  "wd14_models_dir": "/path/to/wd14_models",
+  "work_root": "./work",
+  "teacher_checkpoint": "WAI-Nsfw-Illustrious-17.safetensors",
+  "anima_unet": "anima-base-v1.0.safetensors",
+  "anima_clip": "qwen_3_06b_base.safetensors",
+  "anima_vae": "qwen_image_vae.safetensors",
+  "anima_prompt_prefix": "",
+  "comfyui_port": 18281
+}

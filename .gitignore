@@ -1,0 +1,23 @@
+# Local machine configuration (never commit personal paths)
+config.json
+skills/*/config.json
+
+# Python bytecode & virtualenvs
+__pycache__/
+*.py[cod]
+.venv/
+
+# Training runs, datasets, models & caches
+work/
+skills/*/work/
+.mx-work/
+weights/
+datasets/
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+*.npz
+*.log
+.DS_Store
+Thumbs.db

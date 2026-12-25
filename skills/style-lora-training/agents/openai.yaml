@@ -1,0 +1,4 @@
+interface:
+  display_name: "Style LoRA Training"
+  short_description: "Train & evaluate viewpoint-preserving SDXL/Illustrious and Anima style LoRAs"
+  default_prompt: "预读 $style-lora-training，确认已读后等待我指定数据集与目标底模（sdxl 或 anima）。"

@@ -1,0 +1,119 @@
+# Anima LoRA Skills
+
+Ready-to-use **Agent Skills** and reproducible cross-platform pipelines for **Anima (`anima-base-v1.0`)** and **SDXL / Illustrious / NoobAI** LoRA workflows.
+
+Clone once, fill one `config.json`, and run directly in **Antigravity**, **Codex**, **Claude Code**, or as standalone CLI tools on **Windows / Linux / macOS**.
+
+---
+
+## Included Skills
+
+| Skill | Purpose | Supported Architectures | Key Highlights |
+| :--- | :--- | :--- | :--- |
+| [**`style-lora-training`**](skills/style-lora-training/README.md) | Artist-agnostic **Style LoRA** training, SVD weight forensics, and 3-probe visual evaluation | **Anima Base 1.0**, **SDXL / Illustrious / NoobAI** | ComfyUI-native `train_llm_adapter` + real Rectified-Flow `noise_offset` hook + `shift=2.5` + block-wise LR weighting to prevent viewpoint (`from behind`) collapse and dark-shadow lock-in; BPP thumbnail & censor-tag separation auditing; prepare-only safe default |
+| [**`lora-cross-model-migration`**](skills/lora-cross-model-migration/README.md) | Distill existing **Character LoRAs** (single- or multi-outfit) from SDXL/Illustrious/Pony into Anima | **SDXL / Illustrious / Pony → Anima Base 1.0** | 24 visually-audited Danbooru artist pool + no-artist `REF` consistency anchor + 3-layer prompting + Pure DiT `Prodigy` with `multires_noise` and dynamic group scaling, verified at strict `0.8` inference weight |
+
+Each skill under `skills/` is **100% self-contained** (has its own `SKILL.md`, `README.md`, `agents/openai.yaml`, `config.example.json`, `scripts/`, and `references/`), while automatically inheriting the shared root `config.json` when installed from this repository.
+
+---
+
+## Quick Start (Download & Use)
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/rakkakiyuu/anima-lora-skills.git
+cd anima-lora-skills
+```
+
+### 2. Run the 1-click installer
+
+The installer links both skills into your installed Agent skill directories (`~/.gemini/config/skills`, `~/.codex/skills`, `~/.claude/skills`) and creates a shared `config.json` from `config.example.json`.
+
+**Windows (PowerShell — uses NTFS Junctions, no Admin required):**
+
+```powershell
+.\install.ps1
+# Optional: target a specific agent or copy instead of link
+# .\install.ps1 -Target antigravity -Mode link -Force
+```
+
+**Linux / macOS:**
+
+```bash
+chmod +x install.sh
+./install.sh
+# Optional: ./install.sh --target codex --mode link --force
+```
+
+### 3. Configure local paths (once for both skills)
+
+Edit the generated `config.json` in the repository root and point it to your local ComfyUI, `sd-scripts`, WD14 tagger, and Python environments (all keys can also be supplied via `STYLE_LORA_*` or `MIGRATION_*` environment variables).
+
+### 4. Verify your environment
+
+```bash
+# Style LoRA Training (Anima or SDXL)
+python -B skills/style-lora-training/scripts/preflight.py --arch anima
+
+# Character Cross-Model Migration
+python -B skills/lora-cross-model-migration/scripts/preflight.py
+```
+
+Once preflight passes, invoke `$style-lora-training` or `$lora-cross-model-migration` directly from your coding agent, or run the scripts manually following each skill's `references/runbook.md`.
+
+---
+
+## Repository Structure
+
+```text
+anima-lora-skills/
+├── README.md                              # Overview & 1-click install guide
+├── LICENSE                                # MIT License
+├── .gitignore / .gitattributes            # Clean ignores & unified LF line endings
+├── config.example.json                    # Shared config template for both skills
+├── install.ps1                            # Windows 1-click installer (Junction / Copy)
+├── install.sh                             # Linux/macOS 1-click installer (Symlink / Copy)
+└── skills/
+    ├── style-lora-training/               # Style LoRA training & 3-probe eval skill
+    │   ├── SKILL.md
+    │   ├── README.md
+    │   ├── agents/openai.yaml
+    │   ├── config.example.json
+    │   ├── references/
+    │   └── scripts/
+    └── lora-cross-model-migration/        # SDXL/ILL/Pony -> Anima character migration skill
+        ├── SKILL.md
+        ├── README.md
+        ├── agents/openai.yaml
+        ├── config.example.json
+        ├── integrations/
+        ├── references/
+        └── scripts/
+```
+
+---
+
+## Hardware & Software Prerequisites
+
+- **GPU**: NVIDIA GPU with BF16 support (**8 GB VRAM minimum** with `--blocks_to_swap 16` + cached latents/TE outputs; 12–16 GB+ recommended for faster training).
+- **ComfyUI**: Local installation with:
+  - Anima models: `anima-base-v1.0.safetensors` (`models/diffusion_models/`), `qwen_3_06b_base.safetensors` (`models/text_encoders/`), `qwen_image_vae.safetensors` (`models/vae/`)
+  - SDXL / Illustrious checkpoints (for SDXL style training or character teacher rendering)
+- **Training backend**: [`kohya-ss/sd-scripts`](https://github.com/kohya-ss/sd-scripts) (Anima-capable branch) with PyTorch, `accelerate`, `diffusers`, `transformers`, `bitsandbytes`, and `prodigyopt`.
+- **Offline WD14 tagger**: Local `SmilingWolf/wd-v1-4-convnext-tagger-v2` ONNX model (optional for style training, required for character migration).
+
+---
+
+## Safety & Design Principles
+
+- **Zero hardcoded artist, character, or personal paths**: All local paths live in gitignored `config.json` or environment variables.
+- **Prepare-only by default** (`style-lora-training`): `train.py` prints the exact plan and writes `run_meta.json` without touching the GPU unless `--execute` is passed.
+- **Bounded visual inspection**: Contact sheets and evaluation grids are capped to ≤1200 px / ≤400 KB JPEGs so multimodal agent sessions never hit context payload limits.
+- **Isolated ComfyUI evaluation**: Evaluation scripts spawn a clean temporary ComfyUI instance on a dedicated port and shut it down automatically after rendering.
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).

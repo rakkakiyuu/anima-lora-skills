@@ -1,0 +1,28 @@
+# Local environment config (contains user paths)
+config.json
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Migration working outputs & weights
+work/
+output/
+*.safetensors
+*.ckpt
+*.pt
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.log
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

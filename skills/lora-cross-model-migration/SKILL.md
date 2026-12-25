@@ -1,0 +1,65 @@
+---
+name: lora-cross-model-migration
+description: 将 SDXL / Illustrious / Pony 人物 LoRA 迁移到 Anima：提取作者原始触发词、用 24 位经视觉审查的 Danbooru 多画师池生成高分辨率多景别多光影母图、用 WD14 + 人工核对补充增量服装细节、按任务规模动态匹配 Pure DiT + Prodigy 训练步数，并在 0.8 权重下完成全组对照验收与导出。单纯查询标签时只读文件头。
+---
+
+# SDXL / Illustrious / Pony → Anima 人物 LoRA 迁移
+
+将 SDXL / Illustrious / Pony 人物（单衣装或多衣装）LoRA 迁移为 **Anima (`anima-base-v1.0.safetensors`)** LoRA，目标是在固定 **0.8** 推理权重下完整还原所有衣装与角色特征，且不抢占/压制外部画风 LoRA。
+
+所有本机路径与模型文件名统一由根目录 `config.json`（参考 `config.example.json`）或 `MIGRATION_*` 环境变量配置，脚本中无硬编码路径。
+
+## 核心技术路线（已实测验证）
+
+1. **三层提示词结构**：
+   - **作者原始层**：完整保留作者发布的触发词，不改写、不删减（存在 `.civitai.info` 时严格逐字核验；无伴生文件时支持在 `author.json` 中手动声明分组）。
+   - **Layer 1（推理 & 导出触发词，`groups.json`）**：`作者原始触发词` + 经 WD14 **并对照无画师基准图（`REF`）核对补全**的增量细节（补齐原词漏写的外貌/发型、关键配色与版型；**若原词用了泛化类别词如 `fake animal ears`/`animal ear legwear`，必须按 `REF` 与多数母图共识补齐具体子类词如 `cat ears`/`cat ear legwear` 锁死 Anima 先验**；不固化画师带偏的特征，不写无部位限定的局部印花泛词以免移位串贴，不堆砌同义或冲突词）。**推理与导出只用 Layer 1。**
+   - **Layer 2（训练 `.txt` 标注）**：`Layer 1` + 画面实测构图/动作/场景光影标签 + **该张母图对应的独立 Danbooru 画师 tag**（母图生成时置后降权为 `(artist_tag:0.50)`，只扰动笔触上色不涂抹源 LoRA 微细节；**绝不把画师 tag 写入推理与导出提示词**）。
+2. **无画师基准对照 + 24 位经视觉审查的 Danbooru 画师池 + 低方差全入镜母图（缺口精准补出）**（教师底模 + 原 LoRA 固定 `0.8` 权重）：
+   - `plan_dataset.py` 伴生生成每组 1 张**无画师纯源 LoRA 基准计划**（`ref_requests.json`），供 Step 3 拼图置顶对照，辅助视觉筛图（不可仅凭 `.wd14` 替代看图）、严格控方差与核对补词（`extras`）。
+   - 内置 24 位经视觉审查的全彩 Danbooru 画师池（[references/danbooru_artists.json](references/danbooru_artists.json)，零水印、无 Q 版畸变、无强蓝偏），默认后置权重降为 `0.50` 护住微细节，单套衣装内 1:1 不重复，多套之间严格均分。
+   - 每组生成 18 张（**严格控制组内母图低方差一致性**：视觉剔除任何版型漂移、少部件或与 `REF`/多数母图不一致的离群图，保留最干净统一的 **15–16 张/组**，所有组严格等额），采用 4 桶大主体画幅 `~896px`（`768×1024`×6 + `832×960`×6 + `896×896`×4 + `1024×768`×2，每张人物占满画面主体，杜绝小人远景）。
+   - **去方差缺口补出闭环**：严禁为未锁死的随机细节（如浮动的鞋色）整组盲目重出；但**当严控方差剔除离群图后某组有效张数低于目标 `quota` 时，必须用 `plan_dataset.py --topup` 仅对缺口槽位换新种子与该组未使用画师补出**，`render.py` 自动跳过未改动的合格图、只重渲缺口槽，重复复核直至所有组母图方差稳定且达到统一 `quota`。
+   - **正背为主 + 少量侧视 + 纯净低方差棚拍**：`6 full body` + `6 cowboy shot` + `6 upper body`（1:1:1 大主体，不加易切头的 `close-up`/`face focus` 与易毁版型的 `thighs`/`feet`），每类景别严格按 **`3 正 + 2 背 + 1 侧`** 分配（全组 `9 正 + 6 背 + 3 侧`）；背景采用 **89% 白/浅灰棚拍（8 白 + 8 灰，白灰交替保白衣轮廓）+ 2 张极简柔光虚化**（零杂乱家具/文字），负向显式加 `distant, wide shot, small figure, head out of frame, cropped head`（仅屏蔽露点与显式 NSFW）。
+3. **Pure DiT + Prodigy + `multires_noise`（防多衣装欠训）**：
+   - **只训 DiT（280 个模块）**，启用 `--network_train_unet_only --cache_text_encoder_outputs --cache_text_encoder_outputs_to_disk`；**不训 Qwen3 TE，不训 LLM Adapter**（防止跨衣装串色）。
+   - 优化器与噪声：**`Prodigy`**（`lr=1.0, d_coef=2.0, decouple=True, weight_decay=0.01, use_bias_correction=True, safeguard_warmup=True, betas=0.9,0.99, lr_scheduler=cosine`）+ **`multires_noise_iterations=6, multires_noise_discount=0.3` + `noise_offset=0.03`** + `timestep_sampling=sigmoid` + `caption_dropout_rate=0.05` + `shuffle_caption=false`。
+   - **按衣装组数动态匹配容量与步数下限**：`1–5` 组自动 `dim=32, alpha=16`、`6+` 组自动 `dim=48, alpha=24`；轮数 `1` 组 `20` ep（保底 `280` 步/组）、`2–5` 组 `14` ep（保底 `210` 步/组）、`6+` 组 `16` ep（保底 `240` 步/组，每 2/4 ep 存档）。`weights.py` 同步校验 `eff2/group >= 1.0` 与 `max_up <= 0.035`，杜绝 Prodigy 多组欠训。
+4. **严格 `0.8` 权重精简对照验收**：
+   - 完整衣装组做 2 个未见种子并排对照（`Teacher 0.8 | Anima 0.8`，含 `1girl, solo` 锚定与 `2girls, multiple girls` 负向，Anima 仅用 Layer 1）生成 `compare_all.jpg`。
+   - 若存在 `Base / Appearance` 组，`eval_simple.py` 自动跳过无意义空衣对照，改为仅出 **2 套固定未见跨风格换装 × 单种子**（女仆装 + 水手服，Anima `0.8` 共 2 张）生成 `base_unseen_check.jpg`。
+   - 抽样 1–3 组做实景 OOD（书店暖光）测试生成 `ood_check.jpg`。
+
+## 扩展模式分支（按源 LoRA 特性选择）
+
+底层训练架构不变，仅调整母图与打标策略（`render.py` 支持 `allow_custom_weight` / 行级 `weight`，`freeze_prodigy.py` 原生支持 `row_extras` / `row_omit`，详见 [references/runbook.md](references/runbook.md) 附录）：
+
+1. **纯形象 / 自由换装模式（Identity-Only，如单触发词角色或 `Appearance` 组）**：
+   - 母图主动搭配 16–24 套互不重复的服装，特写/半身占比提高到 60%–70%；
+   - **打标反转**：Layer 1 只保留角色触发词与恒定外貌（严禁写服装）；每张母图的临时服装通过 `row_extras` **完整写入 Layer 2 `.txt`** 实现服装解耦；
+   - 推荐 `24 张 × 14–16 ep`，验收封顶仅测 **2 套未见跨风格服装 × 单种子**（`eval_simple.py` 自动生成 `base_unseen_check.jpg`）确认零服装回渗。
+2. **自带独自画风的源 LoRA（如动画截屏类 `anime screencap`）**：
+   - **双轨画风开关**：50/50 拆轨——Track A 原画风出图 + `.txt` 保留画风 tag（无外部画师），Track B 去画风 tag（通过 `row_omit`）+ 24 画师池出图 + `.txt` 写画师 tag；验收严格精简，仅在 **1 组 × 1 种子** 上加测单行三联对比（`-tag` / `+tag` / `-tag + 1 个外部画风 LoRA 0.8`，共 +3 张），不做多画风笛卡尔积。已知边界：Pure DiT 自注意力层无文本开关，且强画风源 LoRA 在 Track B 难以被后置画师完全洗净，关 tag 叠外部画风 LoRA 时仍会有轻度原作风拉平；
+   - **彻底不抢外部画风 LoRA**：不混 Track A，母图降源 LoRA 权重（`0.6–0.7`）+ 强画师/风格洗净并目视确认脱画风后再训；
+   - **纯保留独自画风**：全量原画风出母图（不用 24 画师池，`.txt` 不写画风剥离词）。
+
+## 硬约束
+
+- **工作目录隔离**：每次迁移的临时脚本、母图、训练与评测产物统一放独立工作目录（默认 `config.json` 中 `work_root` 下的 `<task>`），不污染代码仓库。
+- **独立 ComfyUI 实例**：ComfyUI 仅由 `render.py` 在独立端口（默认 `18281`）临时启动并在结束时自动关闭，训练前必须确认 GPU 空闲。
+- **严禁针对特定角色/衣装开特例**：标准模式所有组等额配额、推理与对照固定 `0.8` 权重。
+- **导出/入库需确认**：默认先交付 `compare_all.jpg`、`ood_check.jpg` 与权重体检结果；仅在用户批准后执行 `scripts/export_bundle.py --write`（或可选 `integrations/sd_studio_install.py --install`）。
+- **只查标签时**：仅调用 `scripts/lab.py inspect`（纯标准库只读文件头与可选 `.civitai.info`），不要启动 ComfyUI 或建训练目录。
+
+## 执行步骤
+
+完整命令与 JSON 模板见 [references/runbook.md](references/runbook.md)（与下方 `Step 0 ~ Step 7` 一一对应）。
+
+- **Step 0**：复制 `config.example.json` 为 `config.json`（或配置 `MIGRATION_*` 环境变量），运行环境检查 (`scripts/preflight.py`) 并建立独立任务目录。
+- **Step 1**：解析源 LoRA (`scripts/lab.py inspect`)，编写 `author.json`。
+- **Step 2**：规划并渲染多画师母图 + 无画师基准图 (`scripts/plan_dataset.py` → `scripts/render.py` 分别渲染 `requests.json` 与 `ref_requests.json`)。
+- **Step 3**：置顶 `REF` 视觉控方差审查与 WD14 细节发现 (`scripts/sheet.py --ref-dir --per-group-dir` + `scripts/wd14_tags.py`)，编写 `curation.json`；若严控方差后有组不足目标 `quota`，用 `scripts/plan_dataset.py --topup` + `render.py` 仅对缺口槽位补出并复审，直至全组低方差稳定达标。
+- **Step 4**：冻结三层训练集 (`scripts/freeze_prodigy.py`)，生成 Layer 1 `groups.json` 与 Layer 2 `.txt`。
+- **Step 5**：按任务规模动态匹配训练与权重审计 (`scripts/train.py` 或 Windows `scripts/train.ps1` → `scripts/weights.py`)。
+- **Step 6**：0.8 权重对照验收 (`scripts/eval_simple.py plan` → `scripts/render.py` → `scripts/eval_simple.py sheet`)，核对 `compare_all.jpg` 与 `ood_check.jpg`。
+- **Step 7**：可选导出 (`scripts/export_bundle.py` dry-run → `--write`，或 `integrations/sd_studio_install.py`)。

@@ -1,0 +1,4 @@
+interface:
+  display_name: "LoRA Cross-Model Migration"
+  short_description: "Migrate SDXL/Illustrious/Pony character LoRAs to Anima with 0.8-weight evaluation"
+  default_prompt: "预读 $lora-cross-model-migration，确认已读后等待我指定源 LoRA 路径与目标任务。"

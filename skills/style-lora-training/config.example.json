@@ -1,0 +1,15 @@
+{
+  "comfyui_dir": "/path/to/ComfyUI",
+  "comfyui_python": "/path/to/ComfyUI/venv/bin/python",
+  "models_dir": "/path/to/ComfyUI/models",
+  "sd_scripts_dir": "/path/to/sd-scripts",
+  "extra_site_dir": "",
+  "python_sdxl": "/path/to/sdxl-kohya/venv/bin/python",
+  "python_anima": "/path/to/anima-train/venv/bin/python",
+  "work_root": "./work",
+  "sdxl_checkpoint": "NoobAI-XL-v1.1.safetensors",
+  "anima_unet": "anima-base-v1.0.safetensors",
+  "anima_clip": "qwen_3_06b_base.safetensors",
+  "anima_vae": "qwen_image_vae.safetensors",
+  "comfyui_port": 18282
+}
