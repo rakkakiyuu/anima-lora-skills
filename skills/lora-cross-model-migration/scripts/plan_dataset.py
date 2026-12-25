@@ -59,14 +59,18 @@ def build_pool() -> list[tuple[str, str, str]]:
     return out
 
 
-def neg_for(framing: str) -> str:
+def neg_for(framing: str, bg: str = "") -> str:
     if framing.startswith("full body"):
-        return NEG_FULL
-    if framing.startswith("cowboy shot"):
-        return NEG_MID
-    if framing.startswith("upper body"):
-        return NEG_UPPER
-    return NEG_BASE
+        neg = NEG_FULL
+    elif framing.startswith("cowboy shot"):
+        neg = NEG_MID
+    elif framing.startswith("upper body"):
+        neg = NEG_UPPER
+    else:
+        neg = NEG_BASE
+    if bg.startswith("simple background"):
+        neg += ", colored background, border, frame"
+    return neg
 
 
 # 18 low-variance, large-subject turnaround slots per group (curate cleanest 14..16/group, identical quota):
@@ -253,7 +257,7 @@ def main() -> None:
             artist_idx += 1
             artist_tag = art["prompt_tag"]
 
-            neg = neg_for(framing)
+            neg = neg_for(framing, bg)
             prompt = f"{QUALITY}, 1girl, solo, {phrase}, {framing}, {b}, {arm}, {v}, {bg}, ({artist_tag}:{aw_str})"
             rows.append({
                 "name": f"g{gi + 1:02d}_s{slot_id:02d}",
