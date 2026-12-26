@@ -216,8 +216,9 @@ def main() -> int:
         )
 
     lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    enc = getattr(sys.stdout, "encoding", None) or "utf-8"
     for line in lines[-12:]:
-        print(line)
+        print(line.encode(enc, errors="replace").decode(enc, errors="replace"))
     return proc.returncode
 
 
