@@ -24,7 +24,7 @@ description: 将 SDXL / Illustrious / Pony 人物 LoRA 迁移到 Anima：提取�
 3. **Pure DiT + Prodigy + `multires_noise`（防多衣装欠训）**：
    - **只训 DiT（280 个模块）**，启用 `--network_train_unet_only --cache_text_encoder_outputs --cache_text_encoder_outputs_to_disk`；**不训 Qwen3 TE，不训 LLM Adapter**（防止跨衣装串色）。
    - 优化器与噪声：**`Prodigy`**（`lr=1.0, d_coef=2.0, decouple=True, weight_decay=0.01, use_bias_correction=True, safeguard_warmup=True, betas=0.9,0.99, lr_scheduler=cosine`）+ **`multires_noise_iterations=6, multires_noise_discount=0.3` + `noise_offset=0.03`** + `timestep_sampling=sigmoid` + `caption_dropout_rate=0.05` + `shuffle_caption=false`。
-   - **按衣装组数动态匹配容量与步数下限**：`1–5` 组自动 `dim=32, alpha=16`、`6+` 组自动 `dim=48, alpha=24`；轮数 `1` 组 `20` ep（保底 `280` 步/组）、`2–5` 组 `14` ep（保底 `210` 步/组）、`6+` 组 `16` ep（保底 `240` 步/组，每 2/4 ep 存档）。`weights.py` 同步校验 `eff2/group >= 1.0` 与 `max_up <= 0.035`，杜绝 Prodigy 多组欠训。
+   - **按衣装组数动态匹配容量与步数下限**：`1–5` 组自动 `dim=32, alpha=16`、`6+` 组自动 `dim=48, alpha=24`；轮数 `1` 组 `20` ep（保底 `280` 步/组）、`2–5` 组 `14` ep（保底 `210` 步/组）、`6–9` 组 `20` ep（保底 `300` 步/组，使 `dim=48` 总步数落入 `2000–2900` 的 Prodigy 最佳区间）、`10+` 组 `16` ep（保底 `240` 步/组，每 2/4 ep 存档）。`weights.py` 同步校验 `eff2/group >= 1.0` 与 `max_up <= 0.035`，杜绝 Prodigy 多组欠训。
 4. **严格 `0.8` 权重精简对照验收**：
    - 完整衣装组做 2 个未见种子并排对照（`Teacher 0.8 | Anima 0.8`，含 `1girl, solo` 锚定与 `2girls, multiple girls` 负向，Anima 仅用 Layer 1）生成 `compare_all.jpg`。
    - 若存在 `Base / Appearance` 组，`eval_simple.py` 自动跳过无意义空衣对照，改为仅出 **2 套固定未见跨风格换装 × 单种子**（女仆装 + 水手服，Anima `0.8` 共 2 张）生成 `base_unseen_check.jpg`。

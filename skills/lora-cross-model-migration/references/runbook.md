@@ -88,7 +88,7 @@ New-Item -ItemType Directory "$WORK\teacher", "$WORK\eval" -Force | Out-Null
 
 3. 编写 `$WORK\curation.json`（**必须逐组目视对照 `$WORK\teacher_groups\gXX.jpg` 首格 `REF`，不可仅靠 `.wd14` 替代看图**）：
    - `quota`：每组保留的统一张数（推荐 `15` 或 `16`，最低不低于 `12`，**所有组严格相同**）。
-   - `reject`：**将“压低组内母图方差”列为第一原则**——结合目视审查与单图 `.wd14`，剔除双人（`2girls` / `multiple girls`）、气泡（`speech bubble`）、文字/水印、黑白/Q 版、切头切眼多手，以及**任何版型漂移、少部件（如丢后背飘带/蝴蝶结/印花）、或偏离 `REF` 与组内高频一致特征的离群图**，绝不把互相打架的变体塞进训练集。
+   - `reject`：**将“压低组内母图方差”列为第一原则**——结合目视审查与单图 `.wd14`，剔除双人（`2girls` / `multiple girls`）、气泡（`speech bubble`）、文字/水印、黑白/Q 版、切头切眼多手，以及**任何版型漂移、少部件（如丢后背飘带/蝴蝶结/印花）、或偏离 `REF` 与组内高频一致特征的离群图**；**遇到单肩披风、单腿环、单侧发饰等左右不对称衣装时，必须严格剔除侧/背视图中被源 LoRA 镜像到对侧、拉成双肩全披或被遮挡消失的样本并 `--topup` 补出**，绝不把互相打架的变体塞进训练集。
    - `framing_override`：若某图实测景别与计划不符则在此修正。
    - `extras`（**本步骤即补齐提示词的关键环节**）：结合 `wd14_missing.json` 并**对照 `REF` 基准与保留母图的真实共识**，补齐作者原词漏写的外貌/发型特征、关键配色与版型结构；**遇到作者原词写泛化类别词（如 `fake animal ears`、`animal ear legwear`）时，若 `REF` 与多数母图形态稳定一致，必须补齐具体子类词（如 `cat ears`、`cat ear legwear`）以防 Anima 底模按种子随机抽样**；避免写无部位限定的局部印花泛词（防止印花移位或跨组串贴），避免用对称服饰词（如 `capelet`）描述单肩/不对称部件（防止底模强行画成双边对称），不堆砌同义或冲突词；严禁写入画师名、背景、构图、姿势、画质、表情或 `1girl`/`solo`（`freeze_prodigy.py` 会自动拦截非法标签）。
    - 可选 `row_extras` / `row_omit`：按图片名仅作用于 Layer 2 `.txt` 的增量/移除标签（用于 Identity-Only 临时服装解耦或 Dual-Track 画风轨切换）。
@@ -132,7 +132,7 @@ New-Item -ItemType Directory "$WORK\teacher", "$WORK\eval" -Force | Out-Null
 
 ## Step 5: 按任务规模动态匹配 Pure DiT + Prodigy 训练与权重审计
 
-`train.py`（跨平台）与 `train.ps1`（Windows PowerShell 包装器）自动读取 `config.json` 或 `MIGRATION_*` 环境变量，按衣装组数动态匹配容量与步数下限（`1–5` 组自动 `dim=32, alpha=16`、`6+` 组自动 `dim=48, alpha=24`；`1` 组 `20` ep / 保底 `280` 步、`2–5` 组 `14` ep / 保底 `210` 步、`6+` 组 `16` ep / 保底 `240` 步，每 2 ep 存档；`>=16` 时每 4 ep 存档）：
+`train.py`（跨平台）与 `train.ps1`（Windows PowerShell 包装器）自动读取 `config.json` 或 `MIGRATION_*` 环境变量，按衣装组数动态匹配容量与步数下限（`1–5` 组自动 `dim=32, alpha=16`、`6+` 组自动 `dim=48, alpha=24`；`1` 组 `20` ep / 保底 `280` 步、`2–5` 组 `14` ep / 保底 `210` 步、`6–9` 组 `20` ep / 保底 `300` 步、`10+` 组 `16` ep / 保底 `240` 步，每 2 ep 存档；`>=16` 时每 4 ep 存档）：
 
 ```powershell
 # 跨平台推荐写法（Windows / Linux / macOS 通用）

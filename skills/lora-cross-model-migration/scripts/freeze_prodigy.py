@@ -170,6 +170,7 @@ def main() -> None:
                     drop_idx = max(
                         cand_idxs,
                         key=lambda idx: (
+                            0 if by_name[keep_list[idx]].get("angle", "") == "straight-on" else 1,
                             fa_counts[(largest_framing, by_name[keep_list[idx]].get("angle", ""))],
                             asp_counts[
                                 "land" if by_name[keep_list[idx]]["width"] > by_name[keep_list[idx]]["height"]

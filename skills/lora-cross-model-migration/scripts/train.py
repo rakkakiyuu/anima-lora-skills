@@ -40,7 +40,7 @@ def main() -> int:
     p = argparse.ArgumentParser(description="Train a Pure-DiT Prodigy Anima LoRA from a frozen run directory.")
     p.add_argument("run", type=Path, help="Frozen run directory produced by freeze_prodigy.py")
     p.add_argument("--name", default="anima_prodigy", help="Output LoRA base name (ASCII alnum/_/-)")
-    p.add_argument("--epochs", type=_bounded_int(0, 40), default=0, help="0 = auto (1g->20, 2-5g->14, 6+g->16 + per-group step floor)")
+    p.add_argument("--epochs", type=_bounded_int(0, 40), default=0, help="0 = auto (1g->20, 2-5g->14, 6-9g->20, 10+g->16 + per-group step floor)")
     p.add_argument("--dim", type=_bounded_int(0, 64), default=0, help="0 = auto (1-5g->32, 6+g->48)")
     p.add_argument("--alpha", type=_bounded_int(0, 64), default=0, help="0 = auto (dim // 2)")
     p.add_argument("--swap", type=_bounded_int(0, 28), default=16)
@@ -107,6 +107,8 @@ def main() -> int:
             base_ep, min_steps = 20, 280
         elif num_groups <= 5:
             base_ep, min_steps = 14, 210
+        elif num_groups <= 9:
+            base_ep, min_steps = 20, 300
         else:
             base_ep, min_steps = 16, 240
         epochs = min(24, max(base_ep, math.ceil(min_steps / imgs_per_group)))
