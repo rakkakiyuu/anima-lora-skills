@@ -19,7 +19,7 @@ This skill solves both with four empirically validated design choices:
   - **Layer 1 (`groups.json`, inference & export)**: Author triggers + WD14-assisted, visually `REF`-verified incremental appearance/garment details (including disambiguating generic umbrella tags like `fake animal ears` → `cat ears`; `freeze_prodigy.py` blocks non-clothing/artist tags).
   - **Layer 2 (`.txt`, training only)**: Layer 1 + observed framing/pose/clean studio or soft-bokeh scene + that image's individual `artist_tag`.
 - **Pure DiT + Prodigy + `multires_noise` + Under-Training Guard**: Trains only the **280 DiT modules** (`--network_train_unet_only`, no Qwen3 TE, no LLM Adapter to avoid cross-outfit color bleed) with `Prodigy (d_coef=2.0, cosine)`, `multires_noise (6, 0.3)`, and `noise_offset (0.03)`.
-- **Dynamic Capacity & Per-Group Step Scaling**: `1–5` outfits → `dim=32, alpha=16`, `6+` outfits → `dim=48, alpha=24`; `1` outfit → `20 ep` (≥280 steps/g), `2–5` outfits → `14 ep` (≥210 steps/g), `6+` outfits → `16 ep` (≥240 steps/g); `weights.py` checks `eff2_per_group >= 1.0` & `max_up <= 0.035`, verified at strict `0.8` weight with unseen seeds + OOD bookstore scenes.
+- **Dynamic Capacity & Per-Group Step Scaling**: `1–5` outfits → `dim=32, alpha=16`, `6+` outfits → `dim=48, alpha=24`; `1` outfit → `20 ep` (≥280 steps/g), `2–5` outfits → `14 ep` (≥210 steps/g), `6–9` outfits → `20 ep` (≥300 steps/g), `10+` outfits → `16 ep` (≥240 steps/g); `weights.py` checks `eff2_per_group >= 1.0` & `max_up <= 0.035`, verified at strict `0.8` weight with unseen seeds + OOD bookstore scenes.
 
 ---
 
@@ -51,7 +51,7 @@ lora-cross-model-migration/
 │   ├── preflight.py                # Environment, package & model path verification
 │   ├── lab.py                      # Stdlib-only source LoRA header / metadata inspector
 │   ├── groups.py                   # Author trigger group verifier (with & without .civitai.info)
-│   ├── plan_dataset.py             # Multi-artist, multi-framing, 70/30 neutral scene planner
+│   ├── plan_dataset.py             # Low-variance 89% studio front/back turnaround planner (+ --topup)
 │   ├── render.py                   # Isolated temporary ComfyUI batch renderer (SHA-256 resume)
 │   ├── sheet.py                    # Contact sheet builder for visual curation
 │   ├── wd14_tags.py                # Offline WD14 consensus missing-tag detector
@@ -85,17 +85,13 @@ lora-cross-model-migration/
 
 ### 1. Install as an Agent Skill
 
-Clone into your agent's skills directory:
+Clone the monorepo and run the 1-click installer (links both skills into Antigravity / Codex / Claude Code):
 
 ```bash
-# Antigravity
-git clone https://github.com/rakkakiyuu/lora-cross-model-migration.git ~/.gemini/config/skills/lora-cross-model-migration
-
-# Codex
-git clone https://github.com/rakkakiyuu/lora-cross-model-migration.git ~/.codex/skills/lora-cross-model-migration
-
-# Claude Code
-git clone https://github.com/rakkakiyuu/lora-cross-model-migration.git ~/.claude/skills/lora-cross-model-migration
+git clone https://github.com/rakkakiyuu/anima-lora-skills.git
+cd anima-lora-skills
+# Windows (PowerShell): .\install.ps1
+# Linux / macOS:        ./install.sh
 ```
 
 ### 2. Configure Local Paths
