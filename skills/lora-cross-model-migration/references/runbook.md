@@ -40,7 +40,7 @@ New-Item -ItemType Directory "$WORK\teacher", "$WORK\eval" -Force | Out-Null
 根据 `source_inspect.json` 编写 `$WORK\author.json`：
 - **有 `.civitai.info` 时**：`groups` 逐字照抄 `published` 中每组（`groups.py` 会做严格逐字核验）。
 - **无 `.civitai.info` 时**：`version` 填 `null`，在 `groups` 中按 `1..N` 手动填入角色与衣装触发词（`groups.py` 会自动切换为手动分组校验）。
-- **可选定向属性修正（`tag_overrides`）**：若用户明确要求在迁移时修正源作者的个别外貌词（如将全组 `purple hair` 统一改为 `pink hair`），可在 `author.json` 顶层声明 `"tag_overrides": {"purple hair": "pink hair"}` 并在 `groups` 中使用替换后的文本；`groups.py` 仍会对其余全部作者原词做严格逐字核验，`plan_dataset.py` 与 `eval_simple.py` 会自动把被替换旧词追加进教师模型负向提示词以稳定出图，Anima 端负向保持纯净。
+- **可选定向属性修正（`tag_overrides`）**：若用户明确要求在迁移时修正源作者的个别外貌词（如将全组 `purple hair` 统一改为 `pink hair`），可在 `author.json` 顶层声明 `"tag_overrides": {"purple hair": "pink hair"}` 并在 `groups` 中使用替换后的文本；`groups.py` 仍会对其余全部作者原词做严格逐字核验，仅做干净的正向替换，不向负向提示词注入额外压制词。
 - 若每组均含服装则 `base_index: null`。
 
 ```json

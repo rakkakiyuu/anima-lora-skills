@@ -22,7 +22,7 @@ if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
 from config import load_config
-from groups import expand, inspect, override_negatives, put, read
+from groups import expand, inspect, put, read
 
 DEFAULT_ARTISTS = Path(__file__).resolve().parent.parent / "references" / "danbooru_artists.json"
 
@@ -215,8 +215,6 @@ def main() -> None:
     src = inspect(a.source)
     manifest = read(a.author)
     words = expand(src, manifest)
-    ov_negs = override_negatives(manifest)
-    ov_neg_suffix = (", " + ", ".join(ov_negs)) if ov_negs else ""
     pool = build_pool()
     artists = read(a.artists)
     if not artists:
@@ -259,7 +257,7 @@ def main() -> None:
             artist_idx += 1
             artist_tag = art["prompt_tag"]
 
-            neg = neg_for(framing, bg) + ov_neg_suffix
+            neg = neg_for(framing, bg)
             prompt = f"{QUALITY}, 1girl, solo, {phrase}, {framing}, {b}, {arm}, {v}, {bg}, ({artist_tag}:{aw_str})"
             rows.append({
                 "name": f"g{gi + 1:02d}_s{slot_id:02d}",
@@ -303,7 +301,7 @@ def main() -> None:
 
     if not a.no_ref:
         ref_out = a.ref_output or a.output.with_name("ref_requests.json")
-        ref_neg = NEG_FULL + ", colored background, border, frame" + ov_neg_suffix
+        ref_neg = NEG_FULL + ", colored background, border, frame"
         ref_rows = [
             {
                 "name": f"ref_g{gi:02d}",

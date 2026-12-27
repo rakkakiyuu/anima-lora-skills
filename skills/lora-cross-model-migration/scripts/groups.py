@@ -68,19 +68,6 @@ def apply_tag_overrides(block: str, overrides: dict[str, str]) -> str:
     return ", ".join(out)
 
 
-def override_negatives(manifest: dict) -> list[str]:
-    ov = manifest.get("tag_overrides") or {}
-    if not isinstance(ov, dict):
-        return []
-    out: list[str] = []
-    for k, v in ov.items():
-        ks = str(k).strip()
-        vs = str(v).strip()
-        if ks and vs and ks.lower() != vs.lower():
-            out.append(ks)
-    return out
-
-
 def expand(src: dict, manifest: dict) -> list[str]:
     require(src["sha256"] == manifest["sha256"], "source sha256 mismatch")
 

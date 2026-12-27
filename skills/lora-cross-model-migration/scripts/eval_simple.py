@@ -11,7 +11,7 @@ if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
 from config import load_config
-from groups import override_negatives, put, read
+from groups import put, read
 
 TEACHER_QUALITY = "masterpiece, best quality, highres, clean lineart, balanced lighting, natural colors, 1girl, solo"
 TEACHER_NEG = (
@@ -63,9 +63,6 @@ def cmd_plan(args) -> None:
 
     base_group = _detect_base_group(run, args.base_group)
     outfit_groups = [g for g in groups if g["group"] != base_group]
-    manifest_path = run / "author-groups.json"
-    ov_negs = override_negatives(read(manifest_path)) if manifest_path.is_file() else []
-    teacher_neg = TEACHER_NEG + ((", " + ", ".join(ov_negs)) if ov_negs else "")
 
     teacher_rows = []
     cand_rows = []
@@ -80,7 +77,7 @@ def cmd_plan(args) -> None:
                 "width": 768,
                 "height": 1024,
                 "prompt": f"{TEACHER_QUALITY}, {g['author_prompt']}, full body, standing, straight-on, simple background, grey background",
-                "negative": teacher_neg,
+                "negative": TEACHER_NEG,
             })
             # Layer 1 prompt ONLY (no artist tags!)
             cand_rows.append({
@@ -117,7 +114,7 @@ def cmd_plan(args) -> None:
         "cfg": 4.5,
         "sampler": "euler_ancestral",
         "scheduler": "normal",
-        "negative": teacher_neg,
+        "negative": TEACHER_NEG,
         "rows": teacher_rows,
     })
     put(out / "cand_plan.json", {
