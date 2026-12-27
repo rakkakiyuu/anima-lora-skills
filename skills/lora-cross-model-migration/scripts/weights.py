@@ -82,10 +82,11 @@ def main():
 
         sum_eff2 = float(sum(x * x for x in eff_norms))
         eff2_per_group = sum_eff2 / num_groups
+        min_eff2_per_group = 1.5 if num_groups >= 6 else 1.0
         status = "OK"
         if max_up > 0.035:
             status = "HIGH_PEAK"
-        elif eff2_per_group < 1.0:
+        elif eff2_per_group < min_eff2_per_group:
             status = "LOW_ENERGY"
         row = {
             "file": f.name,

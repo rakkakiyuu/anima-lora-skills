@@ -133,7 +133,7 @@ New-Item -ItemType Directory "$WORK\teacher", "$WORK\eval" -Force | Out-Null
 
 ## Step 5: 按任务规模动态匹配 Pure DiT + Prodigy 训练与权重审计
 
-`train.py`（跨平台）与 `train.ps1`（Windows PowerShell 包装器）自动读取 `config.json` 或 `MIGRATION_*` 环境变量，按衣装组数动态匹配容量与步数下限（`1–5` 组自动 `dim=32, alpha=16`、`6+` 组自动 `dim=48, alpha=24`；`1` 组 `20` ep / 保底 `280` 步、`2–5` 组 `14` ep / 保底 `210` 步、`6–9` 组 `20` ep / 保底 `300` 步、`10+` 组 `16` ep / 保底 `240` 步，每 2 ep 存档；`>=16` 时每 4 ep 存档）：
+`train.py`（跨平台）与 `train.ps1`（Windows PowerShell 包装器）自动读取 `config.json` 或 `MIGRATION_*` 环境变量，按衣装组数动态匹配容量与步数下限（`1–5` 组自动 `dim=32, alpha=16`、`6+` 组自动 `dim=48, alpha=24`；`1` 组 `20` ep / 保底 `280` 步、`2–5` 组 `14` ep / 保底 `210` 步、`6+` 组 `20` ep / 保底 `300` 步，每 2 ep 存档；`>=16` 时每 4 ep 存档）：
 
 ```powershell
 # 跨平台推荐写法（Windows / Linux / macOS 通用）
@@ -145,7 +145,7 @@ New-Item -ItemType Directory "$WORK\teacher", "$WORK\eval" -Force | Out-Null
 & $PY_VENV -B "$SKILL\scripts\weights.py" "$WORK\run1"
 ```
 
-健康经验值参考：Pure DiT `280` 模块、全有限值、每组有效能量 `eff2_per_group >= 1.0`（`weights.py` 输出 `[OK]`，低于 `1.0/g` 会标 `[LOW_ENERGY]` 提示欠训）、峰值 `max_up <= 0.035`。
+健康经验值参考：Pure DiT `280` 模块、全有限值、每组有效能量 `eff2_per_group >= 1.5`（`6+` 组；`1–5` 组 `>= 1.0`，低于下限 `weights.py` 标 `[LOW_ENERGY]` 提示微细节欠训）、峰值 `max_up <= 0.035`。
 
 ---
 

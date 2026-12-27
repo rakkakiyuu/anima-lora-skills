@@ -19,7 +19,7 @@ This skill solves both with four empirically validated design choices:
   - **Layer 1 (`groups.json`, inference & export)**: Author triggers + WD14-assisted, visually `REF`-verified incremental appearance/garment details (including disambiguating generic umbrella tags like `fake animal ears` → `cat ears`; `freeze_prodigy.py` blocks non-clothing/artist tags).
   - **Layer 2 (`.txt`, training only)**: Layer 1 + observed framing/pose/clean studio or soft-bokeh scene + that image's individual `artist_tag`.
 - **Pure DiT + Prodigy + `multires_noise` + Under-Training Guard**: Trains only the **280 DiT modules** (`--network_train_unet_only`, no Qwen3 TE, no LLM Adapter to avoid cross-outfit color bleed) with `Prodigy (d_coef=2.0, cosine)`, `multires_noise (6, 0.3)`, and `noise_offset (0.03)`.
-- **Dynamic Capacity & Per-Group Step Scaling**: `1–5` outfits → `dim=32, alpha=16`, `6+` outfits → `dim=48, alpha=24`; `1` outfit → `20 ep` (≥280 steps/g), `2–5` outfits → `14 ep` (≥210 steps/g), `6–9` outfits → `20 ep` (≥300 steps/g), `10+` outfits → `16 ep` (≥240 steps/g); `weights.py` checks `eff2_per_group >= 1.0` & `max_up <= 0.035`, verified at strict `0.8` weight with unseen seeds + OOD bookstore scenes.
+- **Dynamic Capacity & Per-Group Step Scaling**: `1–5` outfits → `dim=32, alpha=16`, `6+` outfits → `dim=48, alpha=24`; `1` outfit → `20 ep` (≥280 steps/g), `2–5` outfits → `14 ep` (≥210 steps/g), `6+` outfits → `20 ep` (≥300 steps/g); `weights.py` checks `eff2_per_group >= 1.5` (`6+` outfits; `>= 1.0` for `1–5`) & `max_up <= 0.035`, verified at strict `0.8` weight with unseen seeds + OOD bookstore scenes.
 
 ---
 
