@@ -48,6 +48,39 @@ def _expand_manual(manifest: dict) -> list[str]:
     return groups
 
 
+def apply_tag_overrides(block: str, overrides: dict[str, str]) -> str:
+    if not overrides:
+        return block
+    norm = {k.strip().lower(): v.strip() for k, v in overrides.items() if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip()}
+    if not norm:
+        return block
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in block.split(","):
+        t = raw.strip()
+        if not t:
+            continue
+        nt = norm.get(t.lower(), t)
+        key = nt.lower()
+        if key not in seen:
+            seen.add(key)
+            out.append(nt)
+    return ", ".join(out)
+
+
+def override_negatives(manifest: dict) -> list[str]:
+    ov = manifest.get("tag_overrides") or {}
+    if not isinstance(ov, dict):
+        return []
+    out: list[str] = []
+    for k, v in ov.items():
+        ks = str(k).strip()
+        vs = str(v).strip()
+        if ks and vs and ks.lower() != vs.lower():
+            out.append(ks)
+    return out
+
+
 def expand(src: dict, manifest: dict) -> list[str]:
     require(src["sha256"] == manifest["sha256"], "source sha256 mismatch")
 
@@ -56,6 +89,12 @@ def expand(src: dict, manifest: dict) -> list[str]:
         return _expand_manual(manifest)
 
     require(src["version"] == manifest.get("version"), "source version mismatch")
+    overrides = manifest.get("tag_overrides") or {}
+    require(
+        isinstance(overrides, dict)
+        and all(isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip() for k, v in overrides.items()),
+        "tag_overrides must be a dict of non-empty string pairs",
+    )
     info = read(sidecar)
     desc = " ".join(
         html.unescape(re.sub(r"<[^>]*>", " ", (info.get("description") or "") + " " + (info.get("modelDescription") or ""))).split()
@@ -87,8 +126,9 @@ def expand(src: dict, manifest: dict) -> list[str]:
                 require(tag in v["excerpt"] and tag not in tags, "add")
                 tags.append(tag)
             block = ", ".join(tags)
-        require(g["text"] == block and block.strip() and "\n" not in block, f"author text mismatch for published index {i}")
-        groups.append(block)
+        expected = apply_tag_overrides(block, overrides)
+        require(g["text"] == expected and expected.strip() and "\n" not in expected, f"author text mismatch for published index {i}")
+        groups.append(expected)
 
     require(bool(groups) and len(set(groups)) == len(groups), "duplicate prompts")
     require("base_index" in manifest, "declare base_index as null or author index")
