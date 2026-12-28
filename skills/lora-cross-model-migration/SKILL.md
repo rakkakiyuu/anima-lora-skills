@@ -13,14 +13,14 @@ description: 将 SDXL / Illustrious / Pony 人物 LoRA 迁移到 Anima：提取�
 
 1. **三层提示词结构**：
    - **作者原始层**：完整保留作者发布的触发词，不改写、不删减（存在 `.civitai.info` 时严格逐字核验；无伴生文件时支持在 `author.json` 中手动声明分组）。
-   - **Layer 1（推理 & 导出触发词，`groups.json`）**：`作者原始触发词` + 经 WD14 **并对照无画师基准图（`REF`）核对补全**的增量细节（补齐原词漏写的外貌/发型、关键配色与版型；**若原词用了泛化类别词如 `fake animal ears`/`animal ear legwear`，必须按 `REF` 与多数母图共识补齐具体子类词如 `cat ears`/`cat ear legwear` 锁死 Anima 先验**；不固化画师带偏的特征，不写无部位限定的局部印花泛词以免移位串贴，**不用对称服饰词如 `capelet` 描述单边/不对称部件以免底模画成双边对称**，不堆砌同义或冲突词）。**推理与导出只用 Layer 1。**
+   - **Layer 1（推理 & 导出触发词，`groups.json`）**：`作者原始触发词` + 经 WD14 **并对照无画师基准图（`REF`）核对补全**的增量细节（补齐原词漏写的外貌/发型、关键配色与版型长度——**当衣装裙长易被 Anima 底模强先验拉偏时，如长和服配女仆围裙易被拉短成短裙，必须补 `long skirt` 等版型词锁死**；**若原词用了泛化类别词如 `fake animal ears`/`animal ear legwear`，必须按 `REF` 与多数母图共识补齐具体子类词如 `cat ears`/`cat ear legwear` 锁死 Anima 先验**；不固化画师带偏的特征，不写无部位限定的局部印花泛词以免移位串贴，**不用对称服饰词如 `capelet` 描述单边/不对称部件以免底模画成双边对称**，不堆砌同义或冲突词）。**推理与导出只用 Layer 1。**
    - **Layer 2（训练 `.txt` 标注）**：`Layer 1` + 画面实测构图/动作/场景光影标签 + **该张母图对应的独立 Danbooru 画师 tag**（母图生成时置后降权为 `(artist_tag:0.50)`，只扰动笔触上色不涂抹源 LoRA 微细节；**绝不把画师 tag 写入推理与导出提示词**）。
 2. **无画师基准对照 + 24 位经视觉审查的 Danbooru 画师池 + 低方差全入镜母图（缺口精准补出）**（教师底模 + 原 LoRA 固定 `0.8` 权重）：
    - `plan_dataset.py` 伴生生成每组 1 张**无画师纯源 LoRA 基准计划**（`ref_requests.json`），供 Step 3 拼图置顶对照，辅助视觉筛图（不可仅凭 `.wd14` 替代看图）、严格控方差与核对补词（`extras`）。
    - 内置 24 位经视觉审查的全彩 Danbooru 画师池（[references/danbooru_artists.json](references/danbooru_artists.json)，零水印、无 Q 版畸变、无强蓝偏），默认后置权重降为 `0.50` 护住微细节，单套衣装内 1:1 不重复，多套之间严格均分。
-   - 每组生成 18 张（**严格控制组内母图低方差一致性**：视觉剔除任何版型漂移、少部件或与 `REF`/多数母图不一致的离群图，保留最干净统一的 **15–16 张/组**，所有组严格等额），采用 4 桶大主体画幅 `~896px`（`768×1024`×6 + `832×960`×6 + `896×896`×4 + `1024×768`×2，每张人物占满画面主体，杜绝小人远景）。
-   - **去方差缺口补出闭环**：严禁为未锁死的随机细节（如浮动的鞋色）整组盲目重出；但**当严控方差剔除离群图后某组有效张数低于目标 `quota` 时，必须用 `plan_dataset.py --topup` 仅对缺口槽位换新种子与该组未使用画师补出**，`render.py` 自动跳过未改动的合格图、只重渲缺口槽，重复复核直至所有组母图方差稳定且达到统一 `quota`。
-   - **正背为主 + 少量侧视 + 纯净低方差棚拍**：`6 full body` + `6 cowboy shot` + `6 upper body`（1:1:1 大主体，不加易切头的 `close-up`/`face focus` 与易毁版型的 `thighs`/`feet`），每类景别严格按 **`3 正 + 2 背 + 1 侧`** 分配（全组 `9 正 + 6 背 + 3 侧`）；背景采用 **89% 白/浅灰棚拍（8 白 + 8 灰，白灰交替保白衣轮廓）+ 2 张极简柔光虚化**（零杂乱家具/文字），负向显式加 `distant, wide shot, small figure, head out of frame, cropped head`（仅屏蔽露点与显式 NSFW）。
+   - 每组生成 18 张（**严格控制组内母图低方差一致性**：视觉剔除任何版型漂移、少部件或与 `REF`/多数母图不一致的离群图，保留最干净统一的 **15–16 张/组**，所有组严格等额，且**每组保留的正面全身图不得少于 3 张**），采用 4 桶大主体画幅 `~896px`（`768×1024`×8 + `832×960`×6 + `896×896`×3 + `1024×768`×1，每张人物占满画面主体，杜绝小人远景）。
+   - **去方差缺口补出闭环**：严禁为未锁死的随机细节（如浮动的鞋色）整组盲目重出；但**当严控方差剔除离群图后某组有效张数低于目标 `quota`（或正面全身图低于 3 张）时，必须用 `plan_dataset.py --topup` 仅对缺口槽位换新种子与该组未使用画师补出**，`render.py` 自动跳过未改动的合格图、只重渲缺口槽，重复复核直至所有组母图方差稳定且达到统一 `quota`。
+   - **全身加权正背为主 + 少量侧视 + 纯净低方差棚拍**：`8 full body`（`4 正 + 3 背 + 1 侧`）+ `6 cowboy shot`（`3 正 + 2 背 + 1 侧`，无低质背身坐姿）+ `4 upper body`（`2 正 + 1 背 + 1 侧`），全组保持 **`9 正 + 6 背 + 3 侧`**（不加易切头的 `close-up`/`face focus` 与易毁版型的 `thighs`/`feet`），确保裙摆长度、下摆徽章、后背飘带与鞋袜有充分正面/背面全身监督；背景采用 **89% 白/浅灰棚拍（8 白 + 8 灰，白灰交替保白衣轮廓）+ 2 张极简柔光虚化**（零杂乱家具/文字），负向显式加 `distant, wide shot, small figure, head out of frame, cropped head`（仅屏蔽露点与显式 NSFW）。
 3. **Pure DiT + Prodigy + `multires_noise`（防多衣装欠训）**：
    - **只训 DiT（280 个模块）**，启用 `--network_train_unet_only --cache_text_encoder_outputs --cache_text_encoder_outputs_to_disk`；**不训 Qwen3 TE，不训 LLM Adapter**（防止跨衣装串色）。
    - 优化器与噪声：**`Prodigy`**（`lr=1.0, d_coef=2.0, decouple=True, weight_decay=0.01, use_bias_correction=True, safeguard_warmup=True, betas=0.9,0.99, lr_scheduler=cosine`）+ **`multires_noise_iterations=6, multires_noise_discount=0.3` + `noise_offset=0.03`** + `timestep_sampling=sigmoid` + `caption_dropout_rate=0.05` + `shuffle_caption=false`。

@@ -1,6 +1,6 @@
 """Generate a ~896px low-variance turnaround teacher plan:
-- Orientation: front/back-focused + minimal side (9 front + 6 back + 3 side; 3F/2B/1S in every framing)
-- Framing:     1:1:1 large-subject shots (6 full body + 6 cowboy shot + 6 upper body; 0 tiny distant figures, 0 headless crops)
+- Orientation: front/back-focused + minimal side (9 front + 6 back + 3 side)
+- Framing:     full-body-weighted large-subject shots (8 full body + 6 cowboy shot + 4 upper body; 0 tiny distant figures, 0 headless crops, 0 sitting-back)
 - Background:  ~89% pure white/grey studio (8 white + 8 grey) + 2 minimal soft-bokeh anchors (zero background clutter)
 - Style pool:  24 visually-audited Danbooru artists at default weight 0.50 (breaks style without erasing fine details)
 
@@ -73,34 +73,35 @@ def neg_for(framing: str, bg: str = "") -> str:
     return neg
 
 
-# 18 low-variance, large-subject turnaround slots per group (curate cleanest 14..16/group, identical quota):
+# 18 low-variance, large-subject turnaround slots per group (curate cleanest 15..16/group, identical quota):
 # Format: (slot_id, framing, (width, height), bg, body_choices, view_choices, arm_choices)
-# - Orientation: 9 front (50%) + 6 back (33%) + 3 side (17%) — exact 3F / 2B / 1S split inside each framing
-# - Framing:     6 full body + 6 cowboy shot + 6 upper body (large subject filling 80-90% of frame; no head-clipping close-up)
+# - Orientation: 9 front (50%) + 6 back (33%) + 3 side (17%)
+# - Framing:     8 full body (4F+3B+1S) + 6 cowboy shot (3F+2B+1S) + 4 upper body (2F+1B+1S)
+#                Full-body-weighted so skirts/hems/anchors/trailing ribbons/legwear stay well-supervised (eliminates dead sitting-back slot)
 # - Background:  8 white studio + 8 grey studio + 2 minimal soft-bokeh (89% studio, zero furniture/text clutter)
-# - Buckets:     6x(768x1024) + 6x(832x960) + 4x(896x896) + 2x(1024x768)
+# - Buckets:     8x(768x1024) + 6x(832x960) + 3x(896x896) + 1x(1024x768)
 SLOTS = [
-    # Full body (6): 3 front + 2 back + 1 side — tall vertical large-subject anchors
+    # Full body (8): 4 front + 3 back + 1 side — tall vertical large-subject anchors for full silhouette & lower-body micro-details
     (1,  "full body",         (768, 1024), "simple background, grey background",  ("standing",),                   ("straight-on",),               ("arms at sides", "hand on own hip", "hands on own hips", "waving", "v", "salute")),
     (2,  "full body",         (768, 1024), "simple background, white background", ("standing", "contrapposto"),    ("straight-on",),               ("arms behind back", "hand on own hip", "pointing", "thumbs up", "holding own hair", "arm up")),
     (3,  "full body",         (768, 1024), "simple background, grey background",  ("standing", "contrapposto"),    ("straight-on",),               ("crossed arms", "own hands together", "index finger raised", "salute", "waving", "v")),
-    (4,  "full body, back",   (768, 1024), "simple background, white background", ("standing",),                   ("from behind, looking back",), ("arms at sides", "hand on own hip", "arms behind back", "holding own hair", "waving")),
-    (5,  "full body, back",   (768, 1024), "simple background, grey background",  ("standing",),                   ("from behind, looking back",), ("arms behind back", "hand on own hip", "arms at sides", "holding own hair", "tilted head")),
-    (6,  "full body",         (768, 1024), "simple background, white background", ("standing", "contrapposto"),    ("from side",),                 ("hand on own hip", "holding own hair", "waving", "v", "salute", "arm up")),
-    # Cowboy shot (6): 3 front + 2 back + 1 side — thigh-up large-subject core (incl. 2 landscape sitting anchors)
-    (7,  "cowboy shot",       (832, 960),  "simple background, white background", ("standing",),                   ("straight-on",),               ("hands on own hips", "hand on own hip", "index finger raised", "v", "pointing", "waving")),
-    (8,  "cowboy shot",       (832, 960),  "simple background, grey background",  ("standing", "contrapposto"),    ("straight-on",),               ("hand on own hip", "crossed arms", "arms behind back", "salute", "thumbs up", "own hands together")),
-    (9,  "cowboy shot",       (1024, 768), "indoors, soft lighting, bokeh",       ("sitting", "sitting on chair"), ("straight-on",),               ("looking at viewer", "holding own hair", "hand on own cheek", "v", "tilted head")),
-    (10, "cowboy shot, back", (832, 960),  "simple background, white background", ("standing",),                   ("from behind, looking back",), ("arms behind back", "hand on own hip", "arms at sides", "holding own hair", "waving")),
-    (11, "cowboy shot, back", (1024, 768), "simple background, grey background",  ("sitting",),                    ("from behind, looking back",), ("looking at viewer", "tilted head", "holding own hair", "v")),
-    (12, "cowboy shot",       (832, 960),  "simple background, white background", ("standing", "contrapposto"),    ("from side",),                 ("hand on own hip", "holding own hair", "waving", "v", "salute", "arm up")),
-    # Upper body (6): 3 front + 2 back + 1 side — large-subject head/headdress/collar/sleeves/back-bow without head-clipping
-    (13, "upper body",        (896, 896),  "simple background, white background", ("standing",),                   ("straight-on",),               ("hand on own cheek", "finger to mouth", "v", "salute", "heart hands", "tilted head")),
-    (14, "upper body",        (896, 896),  "simple background, grey background",  ("standing",),                   ("straight-on",),               ("own hands together", "heart hands", "finger to mouth", "hand on own cheek", "holding own hair")),
-    (15, "upper body",        (832, 960),  "indoors, soft lighting, bokeh",       ("standing", "sitting"),         ("straight-on",),               ("hand on own cheek", "holding own hair", "v", "tilted head", "looking at viewer")),
-    (16, "upper body, back",  (896, 896),  "simple background, white background", ("standing",),                   ("from behind, looking back",), ("arms behind back", "hand on own hip", "holding own hair", "arms at sides")),
-    (17, "upper body, back",  (896, 896),  "simple background, grey background",  ("standing",),                   ("from behind, looking back",), ("arms at sides", "holding own hair", "arms behind back", "tilted head")),
-    (18, "upper body",        (832, 960),  "simple background, grey background",  ("standing", "sitting"),         ("from side",),                 ("looking at viewer", "holding own hair", "hand on own cheek", "v", "tilted head")),
+    (4,  "full body",         (768, 1024), "simple background, white background", ("standing",),                   ("straight-on",),               ("hands on own hips", "arms at sides", "tilted head", "looking at viewer", "holding own hair", "waving")),
+    (5,  "full body, back",   (768, 1024), "simple background, white background", ("standing",),                   ("from behind, looking back",), ("arms at sides", "hand on own hip", "arms behind back", "holding own hair", "waving")),
+    (6,  "full body, back",   (768, 1024), "simple background, grey background",  ("standing",),                   ("from behind, looking back",), ("arms behind back", "hand on own hip", "arms at sides", "holding own hair", "tilted head")),
+    (7,  "full body, back",   (768, 1024), "simple background, white background", ("standing",),                   ("from behind, looking back",), ("arms at sides", "tilted head", "waving", "hand on own hip", "holding own hair")),
+    (8,  "full body",         (768, 1024), "simple background, grey background",  ("standing", "contrapposto"),    ("from side",),                 ("hand on own hip", "holding own hair", "waving", "v", "salute", "arm up")),
+    # Cowboy shot (6): 3 front + 2 back + 1 side — thigh-up large-subject core (standing back views replace low-yield sitting-back)
+    (9,  "cowboy shot",       (832, 960),  "simple background, white background", ("standing",),                   ("straight-on",),               ("hands on own hips", "hand on own hip", "index finger raised", "v", "pointing", "waving")),
+    (10, "cowboy shot",       (832, 960),  "simple background, grey background",  ("standing", "contrapposto"),    ("straight-on",),               ("hand on own hip", "crossed arms", "arms behind back", "salute", "thumbs up", "own hands together")),
+    (11, "cowboy shot",       (1024, 768), "indoors, soft lighting, bokeh",       ("sitting", "sitting on chair"), ("straight-on",),               ("looking at viewer", "holding own hair", "hand on own cheek", "v", "tilted head")),
+    (12, "cowboy shot, back", (832, 960),  "simple background, white background", ("standing",),                   ("from behind, looking back",), ("arms behind back", "hand on own hip", "arms at sides", "holding own hair", "waving")),
+    (13, "cowboy shot, back", (832, 960),  "simple background, grey background",  ("standing",),                   ("from behind, looking back",), ("arms at sides", "tilted head", "holding own hair", "hand on own hip", "waving")),
+    (14, "cowboy shot",       (832, 960),  "simple background, white background", ("standing", "contrapposto"),    ("from side",),                 ("hand on own hip", "holding own hair", "waving", "v", "salute", "arm up")),
+    # Upper body (4): 2 front + 1 back + 1 side — large-subject head/headdress/collar/sleeves/back-bow without head-clipping
+    (15, "upper body",        (896, 896),  "simple background, white background", ("standing",),                   ("straight-on",),               ("hand on own cheek", "finger to mouth", "v", "salute", "heart hands", "tilted head")),
+    (16, "upper body",        (832, 960),  "indoors, soft lighting, bokeh",       ("standing", "sitting"),         ("straight-on",),               ("hand on own cheek", "holding own hair", "v", "tilted head", "looking at viewer")),
+    (17, "upper body, back",  (896, 896),  "simple background, grey background",  ("standing",),                   ("from behind, looking back",), ("arms behind back", "hand on own hip", "holding own hair", "arms at sides")),
+    (18, "upper body",        (896, 896),  "simple background, grey background",  ("standing", "sitting"),         ("from side",),                 ("looking at viewer", "holding own hair", "hand on own cheek", "v", "tilted head")),
 ]
 
 

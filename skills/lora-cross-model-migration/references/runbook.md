@@ -61,7 +61,7 @@ New-Item -ItemType Directory "$WORK\teacher", "$WORK\eval" -Force | Out-Null
 
 ## Step 2: 规划并渲染多画师母图 + 无画师基准图（固定 0.8 权重）
 
-`plan_dataset.py` 自动从 `references/danbooru_artists.json`（24 位经视觉审查的高质量全彩 Danbooru 画师池，默认权重 `0.50` 护住微细节）为单套衣装分配 1:1 不重复画师并在多套之间严格均分，按 **89% 白/浅灰棚拍（8 白 + 8 灰）+ 2 极简柔光虚化**、4 桶大主体画幅（`768×1024`×6 + `832×960`×6 + `896×896`×4 + `1024×768`×2）与**正背为主低方差三视图矩阵**（`6 full body + 6 cowboy shot + 6 upper body`，每类严格 `3 正 + 2 背 + 1 侧`，全组 `9 正 + 6 背 + 3 侧`；不加易切头 `close-up` 与毁版型 `thighs`/`feet`，负向显式加 `distant, wide shot, small figure, head out of frame, cropped head` 并仅屏蔽露点与显式 NSFW）生成每组 18 张 `~896px` 规划，并同时输出同目录 `ref_requests.json`（每组 1 张**无画师纯源 LoRA 基准图**，用于 Step 3 对照）：
+`plan_dataset.py` 自动从 `references/danbooru_artists.json`（24 位经视觉审查的高质量全彩 Danbooru 画师池，默认权重 `0.50` 护住微细节）为单套衣装分配 1:1 不重复画师并在多套之间严格均分，按 **89% 白/浅灰棚拍（8 白 + 8 灰）+ 2 极简柔光虚化**、4 桶大主体画幅（`768×1024`×8 + `832×960`×6 + `896×896`×3 + `1024×768`×1）与**全身加权正背三视图矩阵**（`8 full body [4正+3背+1侧] + 6 cowboy shot [3正+2背+1侧] + 4 upper body [2正+1背+1侧]`，全组 `9 正 + 6 背 + 3 侧`；淘汰低质背身坐姿，不加易切头 `close-up` 与毁版型 `thighs`/`feet`，负向显式加 `distant, wide shot, small figure, head out of frame, cropped head` 并仅屏蔽露点与显式 NSFW）生成每组 18 张 `~896px` 规划，并同时输出同目录 `ref_requests.json`（每组 1 张**无画师纯源 LoRA 基准图**，用于 Step 3 对照）：
 
 ```powershell
 & $PY_VENV -B "$SKILL\scripts\plan_dataset.py" "$SRC_LORA" "$WORK\author.json" "$WORK\teacher\requests.json" --per-group 18
@@ -89,9 +89,9 @@ New-Item -ItemType Directory "$WORK\teacher", "$WORK\eval" -Force | Out-Null
 
 3. 编写 `$WORK\curation.json`（**必须逐组目视对照 `$WORK\teacher_groups\gXX.jpg` 首格 `REF`，不可仅靠 `.wd14` 替代看图**）：
    - `quota`：每组保留的统一张数（推荐 `15` 或 `16`，最低不低于 `12`，**所有组严格相同**）。
-   - `reject`：**将“压低组内母图方差”列为第一原则**——结合目视审查与单图 `.wd14`，剔除双人（`2girls` / `multiple girls`）、气泡（`speech bubble`）、文字/水印、黑白/Q 版、切头切眼多手、白画框/纯彩底，以及**任何明显版型漂移、大部件缺失（如丢后背飘带/外套/长裙变短裙）、或偏离 `REF` 与组内高频一致特征的离群图**；**遇到大面积不对称结构件（如单肩披风、单侧袖/袜、单翼）时，剔除侧/背视图中明显镜像到对侧或拉成双边对称的离群样本**；**切忌对前刘海小发夹、小发花、迷你头饰等微小饰品在背面图上做严苛左右镜像审查，更不可把背面视角对正面小饰品的正常物理遮挡误判为“部件消失”而批量剔除背面图**。
+   - `reject`：**将“压低组内母图方差”列为第一原则**——结合目视审查与单图 `.wd14`，剔除双人（`2girls` / `multiple girls`）、气泡（`speech bubble`）、文字/水印、黑白/Q 版、切头切眼多手、白画框/纯彩底，以及**任何明显版型漂移、大部件缺失（如丢后背飘带/外套/长裙变短裙，以及半身/大腿景别中违背长裙 `REF` 的高开衩露腿图）、或偏离 `REF` 与组内高频一致特征的离群图**；**严禁让任意分组最终保留的正面全身图少于 3 张**（若剔除离群图后正面全身图不足 3 张，必须对缺口正面全身槽位 `--topup` 补齐，不可仅靠半身图凑足 `quota`）；**遇到大面积不对称结构件（如单肩披风、单侧袖/袜、单翼）时，剔除侧/背视图中明显镜像到对侧或拉成双边对称的离群样本**；**切忌对前刘海小发夹、小发花、迷你头饰等微小饰品在背面图上做严苛左右镜像审查，更不可把背面视角对正面小饰品的正常物理遮挡误判为“部件消失”而批量剔除背面图**。
    - `framing_override`：若某图实测景别与计划不符则在此修正。
-   - `extras`（**本步骤即补齐提示词的关键环节**）：结合 `wd14_missing.json` 并**对照 `REF` 基准与保留母图的真实共识**，补齐作者原词漏写的外貌/发型特征、关键配色与版型结构；**遇到作者原词写泛化类别词（如 `fake animal ears`、`animal ear legwear`）时，若 `REF` 与多数母图形态稳定一致，必须补齐具体子类词（如 `cat ears`、`cat ear legwear`）以防 Anima 底模按种子随机抽样**；避免写无部位限定的局部印花泛词（防止印花移位或跨组串贴），避免用对称服饰词（如 `capelet`）描述单肩/不对称部件（防止底模强行画成双边对称），不堆砌同义或冲突词；严禁写入画师名、背景、构图、姿势、画质、表情或 `1girl`/`solo`（`freeze_prodigy.py` 会自动拦截非法标签）。
+   - `extras`（**本步骤即补齐提示词的关键环节**）：结合 `wd14_missing.json` 并**对照 `REF` 基准与保留母图的真实共识**，补齐作者原词漏写的外貌/发型特征、关键配色与版型结构（**当衣装裙长/裤长易被 Anima 底模强先验拉偏时——例如长和服叠加 `maid headdress`/`waist apron` 易被底模拉短成短裙女仆和服——必须在 `extras` 显式补齐 `long skirt` 等版型词**）；**遇到作者原词写泛化类别词（如 `fake animal ears`、`animal ear legwear`）时，若 `REF` 与多数母图形态稳定一致，必须补齐具体子类词（如 `cat ears`、`cat ear legwear`）以防 Anima 底模按种子随机抽样**；避免写无部位限定的局部印花泛词（防止印花移位或跨组串贴），避免用对称服饰词（如 `capelet`）描述单肩/不对称部件（防止底模强行画成双边对称），不堆砌同义或冲突词；严禁写入画师名、背景、构图、姿势、画质、表情或 `1girl`/`solo`（`freeze_prodigy.py` 会自动拦截非法标签）。
    - 可选 `row_extras` / `row_omit`：按图片名仅作用于 Layer 2 `.txt` 的增量/移除标签（用于 Identity-Only 临时服装解耦或 Dual-Track 画风轨切换）。
 
 4. **去方差后缺口精准补出（闭环直至方差稳定达标，单组封顶最多 2 轮）**：若严格剔除方差离群图后，存在分组可用张数低于目标 `quota`（如低于 `15` 或 `16`），用 `--topup` **仅对缺口组的被剔除槽位换新种子与未使用画师重渲**（`render.py` 自动跳过全部已合格的槽位，零重复开销），刷新拼图与 WD14 复核后更新 `curation.json`，直至所有组低方差样本数稳定达标；**单组 `--topup` 最多执行 2 轮**——若源 LoRA 本身在背面小饰品上存在固有浮动，直接择优保留最干净样本冻结，严禁陷入循环重渲。
