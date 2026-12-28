@@ -1,8 +1,8 @@
 param(
     [Parameter(Mandatory)][string]$Run,
     [ValidateRange(0, 40)][int]$Epochs = 0,
-    [ValidateRange(0, 64)][int]$Dim = 0,
-    [ValidateRange(0, 64)][int]$Alpha = 0,
+    [ValidateRange(0, 128)][int]$Dim = 0,
+    [ValidateRange(0, 128)][int]$Alpha = 0,
     [ValidateRange(0, 28)][int]$Swap = 16,
     [ValidatePattern("^[A-Za-z0-9_-]+$")][string]$Name = "anima_prodigy",
     [string]$ConfigPath = "",

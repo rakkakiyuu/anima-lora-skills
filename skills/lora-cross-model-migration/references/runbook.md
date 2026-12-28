@@ -133,7 +133,9 @@ New-Item -ItemType Directory "$WORK\teacher", "$WORK\eval" -Force | Out-Null
 
 ## Step 5: 按任务规模动态匹配 Pure DiT + Prodigy 训练与权重审计
 
-`train.py`（跨平台）与 `train.ps1`（Windows PowerShell 包装器）自动读取 `config.json` 或 `MIGRATION_*` 环境变量，按衣装组数动态匹配容量与步数下限（`1–5` 组自动 `dim=32, alpha=16`、`6+` 组自动 `dim=48, alpha=24`；`1` 组 `20` ep / 保底 `280` 步、`2–5` 组 `14` ep / 保底 `210` 步、`6+` 组 `20` ep / 保底 `300` 步，每 2 ep 存档；`>=16` 时每 4 ep 存档）：
+`train.py`（跨平台）与 `train.ps1`（Windows PowerShell 包装器）自动读取 `config.json` 或 `MIGRATION_*` 环境变量，按统一公式匹配容量与连续步数下限（无经验凑数断点）：
+- **秩容量**：`dim = clamp(ceil((16 + 4*N)/16) * 16, 32, 96)`、`alpha = dim // 2`（每 4 组等距 `+16`：`1–4` 组 `32/16`、`5–8` 组 `48/24`、`9–12` 组 `64/32`、`13–16` 组 `80/40`、`17–20` 组 `96/48`）；
+- **轮数**：由 `total_steps >= 300`（Prodigy 预热下限）与 `steps_per_group = min(300, 180 + 20*N)`（跨组抗遗忘曝光）两条连续约束推导出 `epochs = ceil(max(300/N, min(300, 180 + 20*N)) / imgs_per_group)`（`<16 ep` 每 2 ep 存档，`>=16 ep` 每 4 ep 存档）：
 
 ```powershell
 # 跨平台推荐写法（Windows / Linux / macOS 通用）
@@ -145,7 +147,7 @@ New-Item -ItemType Directory "$WORK\teacher", "$WORK\eval" -Force | Out-Null
 & $PY_VENV -B "$SKILL\scripts\weights.py" "$WORK\run1"
 ```
 
-健康经验值参考：Pure DiT `280` 模块、全有限值、每组有效能量 `eff2_per_group >= 1.5`（`6+` 组；`1–5` 组 `>= 1.0`，低于下限 `weights.py` 标 `[LOW_ENERGY]` 提示微细节欠训）、峰值 `max_up <= 0.035`。
+健康经验值参考：Pure DiT `280` 模块、全有限值、全范围统一每组有效能量 `eff2_per_group >= 1.5`（低于下限 `weights.py` 标 `[LOW_ENERGY]` 提示微细节欠训）、峰值 `max_up <= 0.035`。
 
 ---
 

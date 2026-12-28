@@ -40,9 +40,9 @@ def main() -> int:
     p = argparse.ArgumentParser(description="Train a Pure-DiT Prodigy Anima LoRA from a frozen run directory.")
     p.add_argument("run", type=Path, help="Frozen run directory produced by freeze_prodigy.py")
     p.add_argument("--name", default="anima_prodigy", help="Output LoRA base name (ASCII alnum/_/-)")
-    p.add_argument("--epochs", type=_bounded_int(0, 40), default=0, help="0 = auto (1g->20, 2-5g->14, 6+g->20 + per-group step floor)")
-    p.add_argument("--dim", type=_bounded_int(0, 64), default=0, help="0 = auto (1-5g->32, 6+g->48)")
-    p.add_argument("--alpha", type=_bounded_int(0, 64), default=0, help="0 = auto (dim // 2)")
+    p.add_argument("--epochs", type=_bounded_int(0, 40), default=0, help="0 = auto (continuous warmup + per-group exposure formula)")
+    p.add_argument("--dim", type=_bounded_int(0, 128), default=0, help="0 = auto (ceil((16+4*N)/16)*16 in [32, 96])")
+    p.add_argument("--alpha", type=_bounded_int(0, 128), default=0, help="0 = auto (dim // 2)")
     p.add_argument("--swap", type=_bounded_int(0, 28), default=16)
     p.add_argument("--config", type=Path, default=None, help="Optional explicit config.json path")
     p.add_argument("--allow-additional-run", action="store_true", help="Override the 3-run per-task budget guard")
@@ -92,24 +92,22 @@ def main() -> int:
         if isinstance(gdoc.get("groups"), list) and gdoc["groups"]:
             num_groups = len(gdoc["groups"])
 
-    dim = a.dim if a.dim > 0 else (32 if num_groups <= 5 else 48)
-    if not 8 <= dim <= 64:
-        raise ValueError(f"--dim must be 0 (auto) or in [8, 64], got {a.dim}")
+    auto_dim = min(96, max(32, math.ceil((16 + 4 * num_groups) / 16) * 16))
+    dim = a.dim if a.dim > 0 else auto_dim
+    if not 8 <= dim <= 128:
+        raise ValueError(f"--dim must be 0 (auto) or in [8, 128], got {a.dim}")
     alpha = a.alpha if a.alpha > 0 else max(4, dim // 2)
-    if not 4 <= alpha <= 64:
-        raise ValueError(f"--alpha must be 0 (auto) or in [4, 64], got {a.alpha}")
+    if not 4 <= alpha <= 128:
+        raise ValueError(f"--alpha must be 0 (auto) or in [4, 128], got {a.alpha}")
 
     epochs = a.epochs
     if epochs == 0:
-        # Empirically calibrated schedule with per-group exposure floor to prevent Prodigy under-training
+        # Two continuous physical constraints (no hard bucket cliffs):
+        # 1. Total-step Prodigy warmup floor: total_steps >= 300 (governs N=1)
+        # 2. Per-group anti-forgetting exposure: min(300, 180 + 20 * N) steps/group
         imgs_per_group = max(1, img_count // num_groups)
-        if num_groups <= 1:
-            base_ep, min_steps = 20, 280
-        elif num_groups <= 5:
-            base_ep, min_steps = 14, 210
-        else:
-            base_ep, min_steps = 20, 300
-        epochs = min(24, max(base_ep, math.ceil(min_steps / imgs_per_group)))
+        min_steps_per_group = max(300 / num_groups, min(300, 180 + 20 * num_groups))
+        epochs = min(24, max(12, math.ceil(min_steps_per_group / imgs_per_group)))
 
     save_every = 4 if epochs >= 16 else 2
 
