@@ -40,7 +40,7 @@ New-Item -ItemType Directory "$WORK\teacher", "$WORK\eval" -Force | Out-Null
 根据 `source_inspect.json` 编写 `$WORK\author.json`：
 - **有 `.civitai.info` 时**：`groups` 逐字照抄 `published` 中每组（`groups.py` 会做严格逐字核验）。
 - **无 `.civitai.info` 时**：`version` 填 `null`，在 `groups` 中按 `1..N` 手动填入角色与衣装触发词（`groups.py` 会自动切换为手动分组校验）。
-- **可选定向属性修正（`tag_overrides`）**：若用户明确要求在迁移时修正源作者的个别外貌词（如将全组 `purple hair` 统一改为 `pink hair`），可在 `author.json` 顶层声明 `"tag_overrides": {"purple hair": "pink hair"}` 并在 `groups` 中使用替换后的文本；`groups.py` 仍会对其余全部作者原词做严格逐字核验，仅做干净的正向替换，不向负向提示词注入额外压制词。
+- **可选定向属性修正（`tag_overrides`）**：若用户明确要求在迁移时修改源作者的个别外貌/属性词，可在 `author.json` 顶层声明 `"tag_overrides": {"<old_tag>": "<new_tag>"}` 并在 `groups` 中使用替换后的文本；`groups.py` 仍会对其余全部作者原词做严格逐字核验，仅做干净的正向替换，不向负向提示词注入额外压制词。
 - 若每组均含服装则 `base_index: null`。
 
 ```json
@@ -69,7 +69,7 @@ New-Item -ItemType Directory "$WORK\teacher", "$WORK\eval" -Force | Out-Null
 & $PY_COMFY -B "$SKILL\scripts\render.py" "$WORK\teacher\requests.json" "$WORK\teacher"
 ```
 
-> 不要因源 LoRA 本就未锁死的随机细节（如随种子浮动的鞋色）整组盲目重出母图；但若 Step 3 严控母图方差剔除离群图后出现某组有效张数不足目标 `quota`，则按 Step 3 第 4 步用 `--topup` 精准补出缺口槽位。
+> 不要因源 LoRA 本身未锁死的随机浮动属性整组盲目重出母图；但若 Step 3 严控母图方差剔除离群图后出现某组有效张数不足目标 `quota`（或正面全身图低于 3 张），则按 Step 3 第 4 步用 `--topup` 精准补出缺口槽位。
 
 ---
 
@@ -89,9 +89,9 @@ New-Item -ItemType Directory "$WORK\teacher", "$WORK\eval" -Force | Out-Null
 
 3. 编写 `$WORK\curation.json`（**必须逐组目视对照 `$WORK\teacher_groups\gXX.jpg` 首格 `REF`，不可仅靠 `.wd14` 替代看图**）：
    - `quota`：每组保留的统一张数（推荐 `15` 或 `16`，最低不低于 `12`，**所有组严格相同**）。
-   - `reject`：**将“压低组内母图方差”列为第一原则**——结合目视审查与单图 `.wd14`，剔除双人（`2girls` / `multiple girls`）、气泡（`speech bubble`）、文字/水印、黑白/Q 版、切头切眼多手、白画框/纯彩底，以及**任何明显版型漂移、大部件缺失（如丢后背飘带/外套/长裙变短裙，以及半身/大腿景别中违背长裙 `REF` 的高开衩露腿图）、或偏离 `REF` 与组内高频一致特征的离群图**；**严禁让任意分组最终保留的正面全身图少于 3 张**（若剔除离群图后正面全身图不足 3 张，必须对缺口正面全身槽位 `--topup` 补齐，不可仅靠半身图凑足 `quota`）；**遇到大面积不对称结构件（如单肩披风、单侧袖/袜、单翼）时，剔除侧/背视图中明显镜像到对侧或拉成双边对称的离群样本**；**切忌对前刘海小发夹、小发花、迷你头饰等微小饰品在背面图上做严苛左右镜像审查，更不可把背面视角对正面小饰品的正常物理遮挡误判为“部件消失”而批量剔除背面图**。
+   - `reject`：**将“压低组内母图方差”列为第一原则**——结合目视审查与单图 `.wd14`，剔除双人（`2girls` / `multiple girls`）、气泡（`speech bubble`）、文字/水印、黑白/Q 版、切头切眼多手、白画框/纯彩底，以及**任何明显版型漂移、主体结构件缺失、局部景别中与 `REF` 剪裁/遮盖范围冲突，或偏离 `REF` 与组内高频一致特征的离群图**；**每组最终保留的正面全身图不得少于 3 张**（若剔除离群图后不足 3 张，必须对缺口正面全身槽位 `--topup` 补齐，不可仅靠半身图凑足 `quota`）；**不对称一致性审查聚焦于主轮廓/大面积结构件**（剔除明显镜像反转或被拉成双边对称的离群样本），**避免对背面/侧面视角下正面微小饰品的自然物理遮挡或固有微小浮动过度剔除**。
    - `framing_override`：若某图实测景别与计划不符则在此修正。
-   - `extras`（**本步骤即补齐提示词的关键环节**）：结合 `wd14_missing.json` 并**对照 `REF` 基准与保留母图的真实共识**，补齐作者原词漏写的外貌/发型特征、关键配色与版型结构（**当衣装裙长/裤长易被 Anima 底模强先验拉偏时——例如长和服叠加 `maid headdress`/`waist apron` 易被底模拉短成短裙女仆和服——必须在 `extras` 显式补齐 `long skirt` 等版型词**）；**遇到作者原词写泛化类别词（如 `fake animal ears`、`animal ear legwear`）时，若 `REF` 与多数母图形态稳定一致，必须补齐具体子类词（如 `cat ears`、`cat ear legwear`）以防 Anima 底模按种子随机抽样**；避免写无部位限定的局部印花泛词（防止印花移位或跨组串贴），避免用对称服饰词（如 `capelet`）描述单肩/不对称部件（防止底模强行画成双边对称），不堆砌同义或冲突词；严禁写入画师名、背景、构图、姿势、画质、表情或 `1girl`/`solo`（`freeze_prodigy.py` 会自动拦截非法标签）。
+   - `extras`（**本步骤即补齐提示词的关键环节**）：结合 `wd14_missing.json` 并**对照 `REF` 基准与保留母图的真实共识**，补齐作者原词漏写的外貌/发型特征、关键配色与版型结构（当衣装核心版型/长度容易被目标底模默认先验拉偏时，显式补齐对应的版型锚定词；当作者原词使用宽泛上位类别词、而 `REF` 与多数母图形态稳定一致时，补齐具体子类词以收紧目标底模抽样空间）；避免写无部位限定的泛印花词（防止印花移位或跨组串贴），避免用隐含双边对称语义的服饰词描述不对称结构件，不堆砌同义或冲突词；严禁写入画师名、背景、构图、姿势、画质、表情或 `1girl`/`solo`（`freeze_prodigy.py` 会自动拦截非法标签）。
    - 可选 `row_extras` / `row_omit`：按图片名仅作用于 Layer 2 `.txt` 的增量/移除标签（用于 Identity-Only 临时服装解耦或 Dual-Track 画风轨切换）。
 
 4. **去方差后缺口精准补出（闭环直至方差稳定达标，单组封顶最多 2 轮）**：若严格剔除方差离群图后，存在分组可用张数低于目标 `quota`（如低于 `15` 或 `16`），用 `--topup` **仅对缺口组的被剔除槽位换新种子与未使用画师重渲**（`render.py` 自动跳过全部已合格的槽位，零重复开销），刷新拼图与 WD14 复核后更新 `curation.json`，直至所有组低方差样本数稳定达标；**单组 `--topup` 最多执行 2 轮**——若源 LoRA 本身在背面小饰品上存在固有浮动，直接择优保留最干净样本冻结，严禁陷入循环重渲。
@@ -149,7 +149,7 @@ New-Item -ItemType Directory "$WORK\teacher", "$WORK\eval" -Force | Out-Null
 
 ---
 
-## Step 6: 0.8 权重对照验收
+## Step 6: 0.8 权重对照验收与有边界迭代
 
 ```powershell
 $WEIGHT = "$WORK\run1\weights\<char>_anima_prodigy.safetensors"
@@ -161,7 +161,20 @@ $WEIGHT = "$WORK\run1\weights\<char>_anima_prodigy.safetensors"
 & $PY_VENV -B "$SKILL\scripts\eval_simple.py" sheet "$WORK\eval"
 ```
 
-核对 `$WORK\eval\compare_all.jpg`（完整衣装组 2 未见种子 `T | A` 并排，固定 `0.8`）、`$WORK\eval\ood_check.jpg`（实景书店暖光）；若存在 `Base / Appearance` 组，同时自动生成 `$WORK\eval\base_unseen_check.jpg`（2 套未见跨风格换装 × 单种子，不重复跑无意义的空衣 `T | A`）。
+### 6.1 验收标准（固定 `0.8` 权重，须同时核对拼图与原尺寸 `cand/*.png`）
+- **角色主体**：发色/挑染、瞳色与核心发型与对应 `Teacher` 稳定一致。
+- **衣装大版型**：主轮廓、长度、层次与核心结构件无丢失，未被目标底模默认先验拉偏。
+- **显著细节与不对称结构**：`Teacher` 稳定复现的特征细节与大面积不对称结构位置正确（源 LoRA 本身随种子浮动的随机属性与单图轻微局部误差豁免，不作为卡项）。
+- **实景 OOD 与权重健康**：`$WORK\eval\ood_check.jpg` 背景光影自然解耦、无棚拍底色粘连或跨组串衣（存在 `Base / Appearance` 组时同步确认 `$WORK\eval\base_unseen_check.jpg` 零原衣回渗），且 `weights.py` 结果为 `[OK]`。
+
+### 6.2 未达标分诊与迭代协议（单任务上限 3 轮）
+1. **先查上游再动训练（严禁盲目全量重出母图）**：
+   - **个别组版型漂移 / 局部部件缺失 / 不对称错位** → 对照该组母图拼图与 `curation.json`：检查全身图数量与组内一致性，仅对缺陷槽位执行 `plan_dataset.py --topup` + `render.py`，并核对 Layer 1 `extras` 是否缺少关键版型/子类锚定词或含冲突词；
+   - **整体大版型准确但多组细部普遍发虚，且 `weights.py` 能量偏低** → 在确认母图干净的前提下提升训练轮数或复核冻结集后重训；
+   - **`REF` 与 `Teacher` 自身即高度不一致** → 属源权重上限，停止无效迭代并向用户如实说明。
+2. **授权与止损边界**：
+   - 默认单轮验收未全通时，汇总具体缺陷、根因与最小返工方案等待用户确认；
+   - 仅当用户明确要求“自主迭代到达标为止”时自动进入下一轮（`run2` / `run3`），达 **3 轮上限**（与 `train.py` 预算熔断一致）仍未全通即停止并汇报根因，绝不无限循环。
 
 ---
 
