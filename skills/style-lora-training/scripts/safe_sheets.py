@@ -1,6 +1,6 @@
 """Self-contained 413-safe bounded JPEG contact-sheet builder for dataset review.
 
-Produces <=30-cell contact sheets capped at <=450 KB JPEG (width <=1200 px) so vision-capable
+Produces <=30-cell contact sheets capped at <=400 KB JPEG (long edge <=1200 px) by default so vision-capable
 agents and humans can audit an entire dataset without triggering API payload limits.
 """
 from __future__ import annotations
@@ -18,9 +18,7 @@ IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 
 def _save_bounded(canvas: Image.Image, out_path: Path, max_bytes: int) -> dict:
     cur = canvas.convert("RGB")
-    if cur.width > 1200:
-        nh = max(1, round(cur.height * 1200 / cur.width))
-        cur = cur.resize((1200, nh), Image.Resampling.LANCZOS)
+    cur.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
     for _ in range(8):
         for q in (82, 76, 70, 64, 58):
             buf = io.BytesIO()
@@ -29,14 +27,8 @@ def _save_bounded(canvas: Image.Image, out_path: Path, max_bytes: int) -> dict:
             if len(data) <= max_bytes:
                 out_path.write_bytes(data)
                 return {"path": str(out_path), "bytes": len(data), "width": cur.width, "height": cur.height}
-        nw = max(720, int(cur.width * 0.88))
-        if nw == cur.width:
-            break
-        cur = cur.resize((nw, max(1, round(cur.height * nw / cur.width))), Image.Resampling.LANCZOS)
-    buf = io.BytesIO()
-    cur.save(buf, format="JPEG", quality=56, optimize=True, progressive=True)
-    out_path.write_bytes(buf.getvalue())
-    return {"path": str(out_path), "bytes": len(buf.getvalue()), "width": cur.width, "height": cur.height}
+        cur.thumbnail((max(1, int(cur.width * .8)), max(1, int(cur.height * .8))), Image.Resampling.LANCZOS)
+    raise ValueError("Cannot fit preview within byte limit")
 
 
 def main() -> int:
@@ -47,7 +39,7 @@ def main() -> int:
     ap.add_argument("--per-sheet", type=int, default=30, help="Images per sheet (default 30, max 30)")
     ap.add_argument("--cols", type=int, default=5, help="Columns per sheet (default 5)")
     ap.add_argument("--cell", type=int, default=220, help="Cell box size in px (default 220)")
-    ap.add_argument("--max-kb", type=int, default=440, help="Max JPEG size per sheet in KB (default 440)")
+    ap.add_argument("--max-kb", type=int, default=400, help="Max JPEG size per sheet in KB (default 400)")
     args = ap.parse_args()
 
     src = args.source.resolve()
@@ -90,7 +82,7 @@ def main() -> int:
                 canvas.paste(im, (x0 + (cell - im.width) // 2, y0 + (cell - im.height) // 2))
             draw.text((x0 + 3, y0 + cell + 2), fp.stem[:28], fill=(235, 235, 240))
         sp = out / f"sheet_{s_idx // per + 1:03d}.jpg"
-        info = _save_bounded(canvas, sp, args.max_kb * 1024)
+        info = _save_bounded(canvas, sp, args.max_kb * 1000)
         info["stems"] = [f.stem for f in batch]
         manifest.append(info)
 

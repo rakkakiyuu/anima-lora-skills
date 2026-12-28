@@ -1,6 +1,6 @@
 """Lean 3-probe visual evaluator for SDXL/Illustrious and Anima style LoRAs.
 
-Runs ONLY the 3 essential probes across Base (0.0) vs configurable LoRA weights (default 0.7, 0.8):
+Defaults to 3 probes across Base (0.0) vs configurable LoRA weights (default 0.7, 0.8):
   1. front_style  - Front upper-body portrait (style fidelity, lineart vs impasto drift, stray bubbles)
   2. from_behind  - Back-view camera angle (viewpoint / geometry preservation)
   3. outfit_ood   - Neutral cross-domain outfit (clothing / accessory prior leakage)
@@ -16,6 +16,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -30,6 +31,7 @@ if _SCRIPT_DIR not in sys.path:
 
 from comfy_client import ComfyBackend, ComfyError, Lora, txt2img
 from config import get_path, load_config
+from safe_sheets import _save_bounded
 
 PROBES = [
     (
@@ -130,16 +132,7 @@ def _stitch_bounded_jpeg(cells: list[tuple[Image.Image, str]], cols: int, out_pa
         thumb.thumbnail((cell_w, cell_h), Image.Resampling.LANCZOS)
         canvas.paste(thumb, (x0 + (cell_w - thumb.width) // 2, y0 + (cell_h - thumb.height) // 2))
         draw.text((x0 + 4, y0 + cell_h + 4), label[:42], fill=(235, 235, 240))
-    if canvas.width > 1200:
-        nh = round(canvas.height * 1200 / canvas.width)
-        canvas = canvas.resize((1200, nh), Image.Resampling.LANCZOS)
-
-    for q in (84, 78, 72, 66, 60):
-        buf = io.BytesIO()
-        canvas.save(buf, format="JPEG", quality=q, optimize=True, progressive=True)
-        if len(buf.getvalue()) <= max_kb * 1024 or q == 60:
-            out_path.write_bytes(buf.getvalue())
-            return
+    _save_bounded(canvas, out_path, max_kb * 1000)
 
 
 def main() -> int:
@@ -155,7 +148,9 @@ def main() -> int:
     ap.add_argument("--steps", type=int, default=24)
     ap.add_argument("--cfg", type=float, default=4.5)
     ap.add_argument("--checkpoint", default="", help="Optional checkpoint override")
-    ap.add_argument("--dry-run", action="store_true", help="Print the 3-probe plan without starting ComfyUI")
+    ap.add_argument("--probes", type=Path, help="JSON object mapping safe probe names to prompts")
+    ap.add_argument("--references", type=Path, help="Directory of held-out originals named <probe>.png or .jpg")
+    ap.add_argument("--dry-run", action="store_true", help="Print the evaluation plan without starting ComfyUI")
     ap.add_argument("--config", type=Path, default=None)
     args = ap.parse_args()
 
@@ -163,13 +158,36 @@ def main() -> int:
     weights = [float(x.strip()) for x in args.weights.split(",") if x.strip()]
     ckpt = args.checkpoint or (cfg["anima_unet"] if args.arch == "anima" else cfg["sdxl_checkpoint"])
 
+    probes = dict(PROBES)
+    if args.probes:
+        probes = json.loads(args.probes.read_text(encoding="utf-8-sig"))
+    if not isinstance(probes, dict) or not probes or any(
+        not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", key) or not isinstance(value, str) or not value.strip()
+        for key, value in probes.items()
+    ) or len({key.lower() for key in probes}) != len(probes):
+        ap.error("Invalid probe names or prompts")
+    if not weights or any(not 0 <= w < float("inf") for w in weights) or len({f"{w:.2f}" for w in weights}) != len(weights):
+        ap.error("Require distinct nonnegative weights at two-decimal precision")
+    references = {}
+    if args.references:
+        for key in probes:
+            matches = [args.references / (key + ext) for ext in (".png", ".jpg", ".jpeg")]
+            paths = [path for path in matches if path.is_file()]
+            if len(paths) != 1:
+                ap.error(f"Expected exactly one reference for {key}")
+            with Image.open(paths[0]) as ref:
+                ref.verify()
+            references[key] = str(paths[0].resolve())
     plan = [
-        {"probe": pname, "weight": w, "seed": args.seed + i, "prompt": (f"{args.trigger}, {ptxt}" if w > 0 else ptxt)}
-        for i, (pname, ptxt) in enumerate(PROBES)
+        {"probe": pname, "checkpoint": ckpt, "steps": args.steps, "cfg": args.cfg,
+         "reference": references.get(pname), "weight": w, "seed": args.seed + i, "prompt": (f"{args.trigger}, {ptxt}" if w > 0 else ptxt)}
+        for i, (pname, ptxt) in enumerate(probes.items())
         for w in weights
     ]
     if args.dry_run:
-        print(f"3-Probe Eval Plan ({args.arch}, ckpt={ckpt}, lora={args.lora.name}, total={len(plan)} renders):")
+        print(f"{len(probes)}-Probe Eval Plan ({args.arch}, ckpt={ckpt}, lora={args.lora.name}, total={len(plan)} renders):")
+        for key, path in references.items():
+            print(f"  Reference {key}: {path}")
         for item in plan:
             print(f"  [{item['probe']:11s}] w={item['weight']:.2f} seed={item['seed']} -> {item['prompt'][:80]}...")
         return 0
@@ -182,7 +200,10 @@ def main() -> int:
     with _isolated_comfy(out_dir, lora_src.parent, port, cfg) as backend:
         cells: list[tuple[Image.Image, str]] = []
         client_id = uuid.uuid4().hex
-        for item in plan:
+        for idx, item in enumerate(plan):
+            if references and idx % len(weights) == 0:
+                with Image.open(item["reference"]) as ref:
+                    cells.append((ref.convert("RGB"), f"{item['probe']} | original"))
             w = item["weight"]
             loras = (Lora(lora_src.name, strength_model=w, strength_clip=w),) if w > 0 else ()
             graph, save_node = txt2img(
@@ -207,9 +228,9 @@ def main() -> int:
             im.load()
             cells.append((im, f"{item['probe']} | w={w:.2f}"))
         grid_path = out_dir / "eval_grid.jpg"
-        _stitch_bounded_jpeg(cells, cols=len(weights), out_path=grid_path)
+        _stitch_bounded_jpeg(cells, cols=len(weights) + int(bool(references)), out_path=grid_path)
         (out_dir / "eval_plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
-        print(f"Saved bounded 3-probe grid: {grid_path} ({grid_path.stat().st_size // 1024} KB)")
+        print(f"Saved bounded evaluation grid: {grid_path} ({grid_path.stat().st_size // 1024} KB)")
     return 0
 
 

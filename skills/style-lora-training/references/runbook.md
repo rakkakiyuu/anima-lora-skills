@@ -48,7 +48,7 @@ Two-pass visual review (read at most 6 bounded JPEG sheets per turn):
 
 ## Step 2 — Freeze `dataset.toml`
 
-Standard single-subset freeze (auto-selects `768` or `1024` from native median short side; pass `--no-shuffle` for default Anima cached-TE Pure DiT):
+Standard single-subset freeze (auto-selects `768` or `1024` from native median short side; pass `--no-shuffle` for default Anima cached Qwen3 with DiT + adapter):
 
 ```bash
 python -B scripts/freeze_dataset.py /path/to/curated_dataset \
@@ -85,10 +85,10 @@ Pass `--alpha-mask` only when your dataset carries verified RGBA loss masks.
 Always inspect the prepare-only plan first (writes `run_meta.json`, launches nothing):
 
 ```bash
-# Anima (default: Pure DiT dit_only + --style-focus + cosine + shift 0.7)
+# Anima (default: dit_only + in-model adapter + --style-focus + cosine + shift 2.5)
 python -B scripts/train.py ./work/my_style_run1 --arch anima --name my_style_anima_v1
 
-# Anima Pure DiT with live frozen TE (keeps shuffle_caption=true without training Qwen3 TE)
+# Anima DiT + adapter with live frozen TE (keeps shuffle_caption=true without training Qwen3 TE)
 python -B scripts/train.py ./work/my_style_run1 --arch anima --name my_style_anima_v1 --live-te-shuffle
 
 # Illustrious / NoobAI SDXL (default: unet_te + --style-focus + cosine)
@@ -117,16 +117,13 @@ python -B scripts/train.py ./work/my_style_run1 --arch anima --name my_style_ani
 python -B scripts/weights.py ./work/my_style_run1/weights/my_style_anima_v1.safetensors
 ```
 
-Check:
-- `NaN/Inf = 0`
-- `Early / Late` ratio `< 0.70` (confirms layout/viewpoint layers stayed restrained)
-- `Late MLP max` within `0.35–0.80` (no painterly overcook)
+Reject non-finite values. Use Early/Late ratios, effective rank and MLP peaks as diagnostics. Confirm suspected defects against held-out references on the intended inference model.
 
 ---
 
 ## Step 5 — Lean 3-Probe Visual Evaluation
 
-Runs **only the 3 essential probes** (`front_style`, `from_behind`, `outfit_ood`) comparing `Base (0.0)` vs `0.7` vs `0.8` (launches an isolated temporary ComfyUI server on `comfyui_port` and shuts it down automatically on exit):
+The default screen uses three example probes (`front_style`, `from_behind`, `outfit_ood`) comparing `Base (0.0)` vs `0.7` vs `0.8` (launches an isolated temporary ComfyUI server on `comfyui_port` and shuts it down automatically on exit):
 
 ```bash
 python -B scripts/eval_style.py \
@@ -140,3 +137,5 @@ Outputs a bounded JPEG grid `eval_grid.jpg` (≤1200 px, ≤400 KB) ready for di
 - **Row 1 (`front_style`)**: style fidelity, lineart sharpness vs painterly drift, zero stray bubbles/watermarks.
 - **Row 2 (`from_behind`)**: confirms true back-view camera angle still renders cleanly at `0.7 / 0.8`.
 - **Row 3 (`outfit_ood`)**: confirms neutral cross-domain outfit renders without artist-specific clothing/accessory leakage.
+
+Replace these prompts with `--probes probes.json` for other subjects, including environments or abstract work. Supply held-out examples via `--references originals`. Use a separate output directory per checkpoint and seed. Choose the screening and confirmation seed ranges so they do not overlap after the per-probe seed offset. Compare multiple held-out seeds and review [the evidence protocol](validation.md) before delivery.

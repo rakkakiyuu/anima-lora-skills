@@ -54,7 +54,7 @@ def _build_anima_args(args, cfg: dict, run_dir: Path, weights_dir: Path, logs_di
             "Either re-run freeze_dataset.py with --no-shuffle, or pass --live-te-shuffle / --mode style_dit_te."
         )
 
-    # Default epochs scale by corpus size so clean HD sets reach ~750-950 steps (grad_accum=2)
+    # Corpus-size heuristic. Evaluate saved epochs on held-out examples.
     if args.epochs > 0:
         epochs = args.epochs
     elif eff_imgs <= 180:
@@ -309,8 +309,13 @@ def main() -> int:
     if not re.fullmatch(r"[A-Za-z0-9_-]+", args.name):
         raise ValueError(f"Invalid --name {args.name!r}: use only ASCII letters, digits, '_' and '-'.")
 
+    modes = {"anima": ("dit_only", "style_dit_te"), "sdxl": ("unet_te", "unet_only")}
     if not args.mode:
-        args.mode = "dit_only" if args.arch == "anima" else "unet_te"
+        args.mode = modes[args.arch][0]
+    if args.mode not in modes[args.arch]:
+        ap.error(f"--mode for {args.arch} must be one of {modes[args.arch]}")
+    if args.arch == "sdxl" and args.optimizer != "adamw8bit":
+        ap.error("SDXL supports only --optimizer adamw8bit in this launcher")
 
     run_dir = args.run.resolve()
     if not (run_dir / "dataset.toml").is_file():

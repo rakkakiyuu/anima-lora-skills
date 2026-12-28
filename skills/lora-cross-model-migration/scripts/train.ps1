@@ -6,6 +6,7 @@ param(
     [ValidateRange(0, 28)][int]$Swap = 16,
     [ValidatePattern("^[A-Za-z0-9_-]+$")][string]$Name = "anima_prodigy",
     [string]$ConfigPath = "",
+    [switch]$PlanOnly,
     [switch]$AllowAdditionalRun
 )
 
@@ -13,6 +14,19 @@ $ErrorActionPreference = 'Stop'
 $skillRoot = Split-Path -Parent $PSScriptRoot
 
 $cfgFile = if ($ConfigPath) { $ConfigPath } elseif ($env:MIGRATION_CONFIG) { $env:MIGRATION_CONFIG } else { Join-Path $skillRoot 'config.json' }
+if (!$ConfigPath -and !$env:MIGRATION_CONFIG -and !(Test-Path -LiteralPath $cfgFile)) {
+    $marker = Join-Path $skillRoot '.shared-config'
+    if (Test-Path -LiteralPath $marker) {
+        $cfgFile = (Get-Content -LiteralPath $marker -Encoding utf8 -First 1).Trim()
+    } else {
+        $origin = Get-Item -LiteralPath $skillRoot
+        $base = if ($origin.Target) { [string](@($origin.Target)[0]) } else { $skillRoot }
+        $parent = Split-Path -Parent $base
+        if ((Split-Path -Leaf $parent) -eq 'skills') {
+            $cfgFile = Join-Path (Split-Path -Parent $parent) 'config.json'
+        }
+    }
+}
 $cfg = $null
 if (Test-Path -LiteralPath $cfgFile) {
     $cfg = Get-Content -LiteralPath $cfgFile -Raw -Encoding utf8 | ConvertFrom-Json
@@ -43,6 +57,7 @@ $pyArgs = @(
     '--alpha', [string]$Alpha,
     '--swap', [string]$Swap
 )
+if ($PlanOnly) { $pyArgs += '--plan-only' }
 if ($ConfigPath) { $pyArgs += @('--config', $ConfigPath) }
 if ($AllowAdditionalRun) { $pyArgs += '--allow-additional-run' }
 

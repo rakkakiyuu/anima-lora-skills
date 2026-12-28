@@ -7,9 +7,24 @@ from __future__ import annotations
 
 import argparse
 import re
+import io
 from collections import defaultdict
 from pathlib import Path
 from PIL import Image, ImageDraw
+
+
+def save_preview(canvas, path):
+    """Bound both axes and the encoded JPEG size, including tall comparisons."""
+    canvas.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
+    for side in (1200, 1000, 800, 600, 400):
+        canvas.thumbnail((side, side), Image.Resampling.LANCZOS)
+        for quality in (92, 82, 70):
+            buf = io.BytesIO()
+            canvas.save(buf, "JPEG", quality=quality, optimize=True)
+            if buf.tell() <= 400_000:
+                path.write_bytes(buf.getvalue())
+                return
+    raise ValueError("Cannot fit preview into 400 KB")
 
 
 def make_sheet(items: list[tuple[Path, str]], out_path: Path, cols: int = 6, cell_w: int = 280, cell_h: int = 340) -> None:
@@ -35,8 +50,8 @@ def make_sheet(items: list[tuple[Path, str]], out_path: Path, cols: int = 6, cel
         color = (255, 220, 100) if label.startswith("REF ") else (235, 235, 235)
         draw.text((x + 4, y + cell_h + 4), label[:48], fill=color)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    canvas.save(out_path, quality=92)
-    print(f"Saved {out_path} ({W}x{H}, {len(items)} cells)")
+    save_preview(canvas, out_path)
+    print(f"Saved {out_path} ({canvas.width}x{canvas.height}, {len(items)} cells)")
 
 
 def _group_id(stem: str) -> int | None:

@@ -29,11 +29,11 @@ def _classify(dk: str, arch: str) -> tuple[str, str]:
             return "TE", "CLIP_L"
         if "lora_te2" in dk:
             return "TE", "OpenCLIP_G"
-        if "down_blocks" in dk:
+        if "down_blocks" in dk or "input_blocks" in dk:
             return "Early(Down)", "UNet"
-        if "mid_block" in dk:
+        if "mid_block" in dk or "middle_block" in dk:
             return "Mid", "UNet"
-        if "up_blocks" in dk:
+        if "up_blocks" in dk or "output_blocks" in dk:
             return "Late(Up)", "UNet"
         return "Other", "UNet"
 
@@ -44,7 +44,21 @@ def audit_weight(path: Path) -> dict:
         keys = list(f.keys())
         key_set = set(keys)
         down_keys = [k for k in keys if k.endswith(".lora_down.weight")]
-        arch = "anima" if (meta.get("ss_base_model_version") == "anima" or any("blocks_" in k for k in down_keys)) else "sdxl"
+        if not down_keys:
+            raise ValueError("No LoRA down projections found")
+        family = meta.get("ss_base_model_version", "").lower()
+        sdxl = any(re.search(r"_(?:down_blocks|up_blocks|mid_block|input_blocks|output_blocks)_", k)
+                   for k in down_keys)
+        anima = any(re.search(r"^lora_unet_(?:blocks_[0-9]+_|llm_adapter_)", k) for k in down_keys)
+        if "anima" in family:
+            arch = "anima"
+        elif "sdxl" in family or sdxl:
+            arch = "sdxl"
+        elif anima:
+            arch = "anima"
+        else:
+            raise ValueError("Unknown architecture. Expected Anima or SDXL projections.")
+        mlp_ranks = []
 
         by_stage = collections.defaultdict(list)
         by_kind = collections.defaultdict(list)
@@ -58,7 +72,7 @@ def audit_weight(path: Path) -> dict:
             u = f.get_tensor(uk).float()
             alpha = float(f.get_tensor(ak).item()) if ak in key_set else float(d.shape[0])
             scale = alpha / d.shape[0]
-            if not (torch.isfinite(d).all() and torch.isfinite(u).all()):
+            if not (math.isfinite(alpha) and torch.isfinite(d).all() and torch.isfinite(u).all()):
                 nan_inf += 1
                 continue
             # Flatten Conv2d if present
@@ -75,6 +89,8 @@ def audit_weight(path: Path) -> dict:
             p = s2 / (s2.sum() + 1e-12)
             erank = float(torch.exp(-(p * torch.log(p + 1e-12)).sum()).item())
             stage, kind = _classify(dk, arch)
+            if kind == "MLP":
+                mlp_ranks.append(d.shape[0])
             rec = (frob, erank, float(s[0]), dk.replace(".lora_down.weight", ""))
             by_stage[stage].append(rec)
             by_kind[kind].append(rec)
@@ -101,13 +117,13 @@ def audit_weight(path: Path) -> dict:
 
     warnings = []
     if nan_inf:
-        warnings.append(f"Detected {nan_inf} NaN/Inf modules — weight is corrupted.")
+        warnings.append(f"Detected {nan_inf} NaN/Inf modules - weight is corrupted.")
     if early_late_ratio is not None and early_late_ratio >= 1.05:
         warnings.append(
             f"Early/Late Frobenius ratio is {early_late_ratio:.2f} (>=1.05): early layout/pose blocks exceed late style blocks (high viewpoint hijack risk)."
         )
-    # Rank-aware Anima MLP over-cooking guard (dim=64 naturally carries ~1.4x larger Frobenius norm than dim=32)
-    mlp_warn = 1.45 if (arch == "anima" and len(down_keys) > 0 and max((x[1] for x in all_mods), default=0.0) > 19.0) else 0.95
+    # Use the actual projection rank. Effective rank measures the spectrum.
+    mlp_warn = 1.45 if mlp_ranks and min(mlp_ranks) >= 64 else 0.95
     if arch == "anima" and "MLP" in kinds and kinds["MLP"]["frob_max"] > mlp_warn:
         warnings.append(
             f"Anima MLP max ||dW||_F is {kinds['MLP']['frob_max']:.3f} (>{mlp_warn:.2f}): risk of over-cooked / painterly drift; test an earlier epoch or lower inference weight."
@@ -146,7 +162,7 @@ def main() -> int:
     res = audit_weight(args.weight.resolve())
     print(f"Weight: {res['file']}  (arch={res['arch']}, modules={res['modules']}, NaN/Inf={res['nan_inf']})")
     if res["early_late_ratio"] is not None:
-        print(f"  Early/Late ratio : {res['early_late_ratio']:.3f}  (healthy < 1.00; verify from-behind visually)")
+        print(f"  Early/Late ratio : {res['early_late_ratio']:.3f}  (diagnostic only; verify viewpoint control visually)")
     print("  By stage:")
     for k, v in res["stages"].items():
         print(f"    {k:14s}: n={v['n']:3d} | frob mean={v['frob_mean']:.4f} max={v['frob_max']:.4f} | erank={v['erank_mean']:.1f}")

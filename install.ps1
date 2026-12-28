@@ -79,7 +79,7 @@ foreach ($t in $SelectedTargets) {
         } else {
             Copy-Item -LiteralPath $src -Destination $dst -Recurse -Force
             if (Test-Path -LiteralPath $RootCfg) {
-                Copy-Item -LiteralPath $RootCfg -Destination (Join-Path $dst "config.json") -Force
+                [IO.File]::WriteAllText((Join-Path $dst ".shared-config"), $RootCfg, [Text.UTF8Encoding]::new($false))
             }
             Write-Host "[copied] $t/$skill -> $dst" -ForegroundColor Green
         }

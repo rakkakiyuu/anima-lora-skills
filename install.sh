@@ -55,7 +55,7 @@ install_into() {
     else
       cp -R "$src" "$dst"
       if [[ -f "$ROOT_CFG" ]]; then
-        cp "$ROOT_CFG" "$dst/config.json"
+        printf '%s\n' "$ROOT_CFG" > "$dst/.shared-config"
       fi
       echo "[copied] $label/$skill -> $dst"
     fi

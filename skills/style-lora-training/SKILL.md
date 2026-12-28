@@ -9,24 +9,32 @@ metadata:
 
 An open-source, artist-agnostic pipeline for training **style LoRAs** on **Illustrious / NoobAI (SDXL)** and **Anima (`anima-base-v1.0`)** without per-artist hacks.
 
-It targets three universal failure modes of naive style LoRA runs:
-1. **Viewpoint & pose collapse + global lighting lock-in** — solved via **balanced block LR weighting** (`blocks 0-8 @ 0.72×`, `mid self_attn @ 0.85×`, `llm_adapter @ 0.60×` on Anima; `down/mid/up` weighting on SDXL), **inference-aligned flow shifting** (`shift=2.5, sigmoid_scale=1.3`), and **real Rectified-Flow `noise_offset = 0.07`** (activated via `scripts/anima_entry.py` in-place hook).
-2. **Texture / impasto drift & bubble/watermark leakage** — solved via **pre-training quality & BPP compression auditing** (catching low-BPP compressed thumbnails before upscaling them into 1024px buckets), `cosine` + warmup scheduling, and text/bubble/censor exposure reporting.
-3. **Clothing / accessory prior hijacking** — solved via **universal high-frequency tag auditing** (flagging any non-trigger tag ≥50% share), **Pure DiT by default on Anima** (zero Qwen3 TE prior drift; optional ultra-gentle TE `5e-6`), gentle TE on SDXL (`2e-5`), and optional **subset frequency balancing**.
+## Acceptance standard v1.0
+
+Follow [the validation protocol](references/validation.md) before choosing the recipe. Declare mandatory style and controllability checks separately. Reserve unseen work families and seeds for confirmation. Use `scripts/audit_review.py` to check the review matrix. Include all target checkpoints in scope or report coverage separately. The evaluator takes one seed offset per invocation. Repeat with another `--seed` and separate output directory to cover each case twice.
+
+## Choose evidence before presets
+
+Set aside originals before training. Record source resolution, derivatives, text or watermark exposure and intentional stylistic traits. Flag compressed or upscaled inputs for review. Keep meaningful variations. Compare line weight, facial construction, palettes, shadow transitions and textures against held-out originals. Report prompt control separately. High saturation or frequent motifs may be intentional.
+
+The following settings are starting points for their respective architectures. Validate them on the intended inference model. Pure DiT, TE training and cross-checkpoint transfer require separate evidence. Change one variable at a time. The default three probes can be replaced with task-specific prompts.
+1. **Viewpoint & pose collapse + global lighting lock-in** — inspect using **balanced block LR weighting** (`blocks 0-8 @ 0.72×`, `mid self_attn @ 0.85×`, `llm_adapter @ 0.60×` on Anima; `down/mid/up` weighting on SDXL), **inference-aligned flow shifting** (`shift=2.5, sigmoid_scale=1.3`), and **real Rectified-Flow `noise_offset = 0.07`** (activated via `scripts/anima_entry.py` in-place hook).
+2. **Texture / impasto drift & bubble/watermark leakage** — inspect using **pre-training quality & BPP compression auditing** (catching low-BPP compressed thumbnails before upscaling them into 1024px buckets), `cosine` + warmup scheduling, and text/bubble/censor exposure reporting.
+3. **Clothing / accessory prior hijacking** — inspect using **universal high-frequency tag auditing** (flagging any non-trigger tag ≥50% share), **DiT + in-model LLM adapter by default on Anima** (frozen Qwen3 weights; optional ultra-gentle TE `5e-6`), gentle TE on SDXL (`2e-5`), and optional **subset frequency balancing**.
 
 > **Dataset curation happens upstream.** Clean raw dumps first (e.g. with `lora-dataset-curation`); this skill audits a prepared dataset, freezes `dataset.toml`, trains, audits weights, and runs the minimal 3-probe evaluation.
 
 ## Hard Rules
 
 - **No artist-specific hardcoding**: never bake artist-specific clothing or subject rules into scripts or recipes; use generic frequency audits and balancing knobs.
-- **Prepare-only by default**: `scripts/train.py` prints the resolved plan and writes `dataset.toml` + `run_meta.json`, and refuses to start training unless `--execute` is explicitly passed after user approval.
+- **Prepare-only by default**: `scripts/train.py` prints the resolved plan and reads the frozen `dataset.toml` and writes `run_meta.json`, and refuses to start training unless `--execute` is explicitly passed after user approval.
 - **GPU exclusivity**: confirm no other training or ComfyUI process is holding VRAM before launching `--execute` or `eval_style.py`.
 - **Bounded visual review**: all evaluation sheets are saved as bounded JPEGs (≤1200 px, ≤400 KB) to prevent context payload bloat (`413`).
 - **Portable configuration**: all paths live in `config.json` (gitignored, copied from `config.example.json`) or `STYLE_LORA_*` environment variables.
 
 ## Workflow (Step 0 ~ Step 5)
 
-Full commands and parameter tables live in [references/runbook.md](references/runbook.md); verified SDXL & Anima recipes live in [references/recipes.md](references/recipes.md).
+Full commands and parameter tables live in [references/runbook.md](references/runbook.md); baseline SDXL & Anima recipes live in [references/recipes.md](references/recipes.md).
 
 - **Step 0 — Preflight**: `python -B scripts/preflight.py --arch <anima|sdxl>` to verify Python, `sd-scripts`, and base model paths.
 - **Step 1 — Quality-First Raw Prep & Audit**:
@@ -34,15 +42,19 @@ Full commands and parameter tables live in [references/runbook.md](references/ru
   - Tag captions (if untagged; pass `WD14_FORCE_CPU=1` + `PYTHONPATH=<sd_scripts_dir>` to run WD14 on CPU without interrupting GPU jobs; write UTF-8 without BOM with trigger first).
   - Audit: `python -B scripts/audit_dataset.py <dataset_dir> --trigger <trigger> --out <run_dir>/audit.json`.
   - Review via bounded 413-safe contact sheets (`python -B scripts/safe_sheets.py --source <dataset_dir> --out <run_dir>/sheets`, max 6 sheets read per turn) in two passes: quarantine multi-panel manga grids, FANBOX/promo ad cards, covers/menus, rough doodles, and redundant multi-page expression/bubble diffs (always keeping the single cleanest, lowest-text copy).
-- **Step 2 — Freeze Dataset Config**: `python -B scripts/freeze_dataset.py <dataset_dir> --out <run_dir> --arch <anima|sdxl>` (pass `--no-shuffle` for default Anima cached-TE Pure DiT; supports optional `--balance-tag` subset balancing, `--promote-censor-tags` to lift `censored` / `bar censor` / `mosaic censoring` right after subject tags when `--no-shuffle` is active, and `--alpha-mask`).
+- **Step 2 — Freeze Dataset Config**: `python -B scripts/freeze_dataset.py <dataset_dir> --out <run_dir> --arch <anima|sdxl>` (pass `--no-shuffle` for default Anima cached Qwen3 with DiT + adapter; supports optional `--balance-tag` subset balancing, `--promote-censor-tags` to lift `censored` / `bar censor` / `mosaic censoring` right after subject tags when `--no-shuffle` is active, and `--alpha-mask`).
 - **Step 3 — Train (Prepare-Only → Execute)**:
   - Dry run: `python -B scripts/train.py <run_dir> --arch <anima|sdxl> --name <lora_name>` (Anima defaults: DiT + ComfyUI-native `train_llm_adapter=true` with frozen cached Qwen3, `dim=64/alpha=64`, `AdamW8bit 1.5e-4 cosine`, `grad_accum=2`, `shift=2.5 + sigmoid_scale=1.3`, real `noise_offset=0.07`, auto-scaled epochs `<=180 -> 12 ep`, `<=320 -> 10 ep`, `>320 -> 8 ep`; checks `shuffle_caption` vs TE-cache compatibility before launch).
   - Execute (only after user approval): append `--execute`.
   - Style-targeted block LR (`--style-focus`, enabled by default) suppresses early layout blocks while focusing capacity on late rendering/style blocks.
-- **Step 4 — Weight Forensics**: `python -B scripts/weights.py <weight.safetensors>` to verify zero NaN/Inf, healthy effective rank (`erank`), Early/Mid/Late `||ΔW||_F` separation, and over-cooking guard (`Late MLP max`).
+- **Step 4 — Weight Forensics**: `python -B scripts/weights.py <weight.safetensors>` to reject NaN/Inf and inspect effective rank (`erank`), Early/Mid/Late `||ΔW||_F` separation, and over-cooking guard (`Late MLP max`).
 - **Step 5 — Lean 3-Probe Visual Evaluation**:
   - `python -B scripts/eval_style.py --arch <anima|sdxl> --lora <weight.safetensors> --trigger <trigger> --out <run_dir>/eval`
-  - Runs **only the 3 essential probes** across `Base (0.0)` vs `0.7` vs `0.8`:
+  - Defaults to three example probes across `Base (0.0)` vs `0.7` vs `0.8`:
     1. `front_style` — front upper-body portrait (style fidelity, lineart crispness, painterly drift, text/bubble leakage)
     2. `from_behind` — back-view camera angle (`from behind, looking away`, checks viewpoint/geometry preservation)
     3. `outfit_ood` — neutral out-of-domain outfit (checks clothing/accessory prior leakage)
+
+## Reference-based evaluation
+
+Use `eval_style.py --probes probes.json --references originals --weights 0,1 --dry-run` with the usual arch, trigger, LoRA and output arguments. Example probes.json: `{"portrait":"portrait in daylight","motion":"running in profile"}`. Supply one held-out image per key, e.g. portrait.jpg and motion.png. Never use private originals in published examples. Each row starts with its reference, followed by matched seeds across weights. Weight zero omits the trigger and adapter. Run each checkpoint in a separate directory, recording steps and CFG. A change of sampler settings or checkpoint invalidates single-variable attribution. Dry runs only validate the plan. Visual agreement must be reviewed on rendered outputs.

@@ -48,6 +48,35 @@ def description_blocks(info: dict) -> list[str]:
     return blocks
 
 
+def annotation_evidence(info: dict) -> dict:
+    """Source caption frequencies, never assertions about visible pixels."""
+    data = info.get("ss_datasets") or []
+    if isinstance(data, dict):
+        data = [data]
+    freq = info.get("ss_tag_frequency") or {}
+    if not freq and len(data) == 1 and isinstance(data[0], dict):
+        freq = data[0].get("tag_frequency") or {}
+    dirs = info.get("ss_dataset_dirs") or {}
+    if not isinstance(dirs, dict):
+        return {}
+    result = {}
+    for key, item in dirs.items():
+        if not isinstance(item, dict):
+            continue
+        n = item.get("img_count")
+        repeats = item.get("n_repeats", item.get("num_repeats"))
+        counts = freq.get(key) if isinstance(freq, dict) else None
+        if type(n) is not int or n <= 0:
+            continue
+        result[key] = {
+            "images": n,
+            "repeated": n * repeats if type(repeats) is int and repeats > 0 else None,
+            "all_image_tags": sorted(t for t, count in counts.items() if count == n)
+                              if isinstance(counts, dict) else None,
+        }
+    return result
+
+
 def inspect(file: Path) -> dict:
     file = Path(file)
     with file.open("rb") as f:
@@ -68,7 +97,13 @@ def inspect(file: Path) -> dict:
     }
     result["description_candidates"] = [b for b in description_blocks(info) if b not in result["published"]]
     for field in ("ss_dataset_dirs", "ss_tag_frequency", "ss_datasets"):
-        result[field] = json.loads(meta[field]) if meta.get(field) else None
+        raw = meta.get(field)
+        try:
+            result[field] = json.loads(raw) if isinstance(raw, str) else raw
+        except ValueError:
+            result[field] = None
+            result.setdefault("unreadable_fields", []).append(field)
+    result["annotation_evidence"] = annotation_evidence(result)
     return result
 
 

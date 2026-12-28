@@ -22,6 +22,7 @@ if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
 from config import load_config
+from training_plan import check_targets
 from groups import expand, inspect, put, read
 
 DEFAULT_ARTISTS = Path(__file__).resolve().parent.parent / "references" / "danbooru_artists.json"
@@ -192,6 +193,9 @@ def main() -> None:
     p.add_argument("author", nargs="?", type=Path, help="author.json defining verbatim author groups")
     p.add_argument("output", nargs="?", type=Path, help="Output requests.json")
     p.add_argument("--seed", type=int, default=4200000)
+    p.add_argument("--subject", default="1girl, solo")
+    p.add_argument("--compare-strength", type=float, default=0.8, help="Paired teacher comparison, within author guidance")
+    p.add_argument("--strength", type=float, default=1.0, help="Teacher starting point. Override after checking the source and paired renders.")
     p.add_argument("--per-group", type=int, default=18, choices=range(12, 19), metavar="12..18")
     p.add_argument("--artists", type=Path, default=DEFAULT_ARTISTS, help="Curated Danbooru artist JSON list")
     p.add_argument("--artist-weight", type=float, default=0.50, help="Post-placed artist tag weight (default 0.50)")
@@ -213,9 +217,15 @@ def main() -> None:
     if not 0.1 <= a.artist_weight <= 1.2:
         raise ValueError(f"--artist-weight must be in [0.1, 1.2], got {a.artist_weight}")
 
+    if not 0 < a.compare_strength < float("inf"):
+        p.error("Comparison strength must be positive and finite")
+    if not 0 < a.strength < float("inf"):
+        p.error("Strength must be positive and finite")
+    ref_quality = REF_QUALITY.replace("1girl, solo", a.subject)
     src = inspect(a.source)
     manifest = read(a.author)
     words = expand(src, manifest)
+    check_targets(manifest, len(words))
     pool = build_pool()
     artists = read(a.artists)
     if not artists:
@@ -259,7 +269,7 @@ def main() -> None:
             artist_tag = art["prompt_tag"]
 
             neg = neg_for(framing, bg)
-            prompt = f"{QUALITY}, 1girl, solo, {phrase}, {framing}, {b}, {arm}, {v}, {bg}, ({artist_tag}:{aw_str})"
+            prompt = f"{QUALITY}, {a.subject}, {phrase}, {framing}, {b}, {arm}, {v}, {bg}, ({artist_tag}:{aw_str})"
             rows.append({
                 "name": f"g{gi + 1:02d}_s{slot_id:02d}",
                 "group": gi + 1,
@@ -286,7 +296,8 @@ def main() -> None:
         "teacher": True,
         "checkpoint": teacher_ckpt,
         "lora": str(a.source.resolve()),
-        "weight": 0.8,
+        "weight": a.strength,
+        "allow_custom_weight": a.strength != 0.8,
         "steps": 24,
         "cfg": 4.5,
         "sampler": "euler_ancestral",
@@ -310,7 +321,7 @@ def main() -> None:
                 "seed": a.seed - 1000 + gi,
                 "width": 768,
                 "height": 1024,
-                "prompt": f"{REF_QUALITY}, {phrase}, full body, standing, straight-on, simple background, grey background",
+                "prompt": f"{ref_quality}, {phrase}, full body, standing, straight-on, simple background, grey background",
                 "negative": ref_neg,
             }
             for gi, phrase in enumerate(words, 1)
@@ -319,7 +330,8 @@ def main() -> None:
             "teacher": True,
             "checkpoint": teacher_ckpt,
             "lora": str(a.source.resolve()),
-            "weight": 0.8,
+            "weight": a.strength,
+            "allow_custom_weight": a.strength != 0.8,
             "steps": 24,
             "cfg": 4.5,
             "sampler": "euler_ancestral",
@@ -328,6 +340,16 @@ def main() -> None:
             "rows": ref_rows,
         }
         put(ref_out, ref_plan)
+        # Separate probe names and seeds prevent reuse of screening images in training.
+        probe_rows = []
+        for ref in ref_rows:
+            for slot in range(2):
+                for arm, strength in enumerate(dict.fromkeys((a.compare_strength, a.strength))):
+                    probe_rows.append(dict(ref, name=f"probe_g{ref['group']:02d}_s{slot+1}_w{arm+1}",
+                                           seed=a.seed + 100000 + slot, weight=strength))
+        probe_file = a.output.with_name("teacher_probe.json")
+        put(probe_file, dict(ref_plan, allow_custom_weight=True, rows=probe_rows))
+        print(f"Planned {len(probe_rows)} teacher screening images -> {probe_file}")
         print(f"Planned {len(ref_rows)} no-artist reference rows -> {ref_out}")
 
 

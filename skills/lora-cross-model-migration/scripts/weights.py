@@ -102,6 +102,7 @@ def main():
             "eff2_per_group": round(eff2_per_group, 2),
             "max_up": round(max_up, 4),
             "status": status,
+            "diagnostic_only": True,
         }
         print(
             f"{row['file']:<36} steps={row['steps']:>4} mod={row['modules']} "

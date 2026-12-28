@@ -68,9 +68,14 @@ def load_config(config_path: str | Path | None = None) -> dict:
         _clean_update(cfg, json.loads(example.read_text(encoding="utf-8-sig")))
 
     # Optional shared monorepo root config.json (when installed under <repo>/skills/<skill>)
-    if not config_path and not os.environ.get("STYLE_LORA_CONFIG") and SKILL_ROOT.parent.name == "skills":
+    if not config_path and not os.environ.get("STYLE_LORA_CONFIG"):
+        marker = SKILL_ROOT / ".shared-config"
         shared_cfg = SKILL_ROOT.parent.parent / "config.json"
-        if shared_cfg.exists():
+        if marker.is_file():
+            shared_cfg = Path(marker.read_text(encoding="utf-8-sig").strip())
+            if not shared_cfg.is_absolute() or not shared_cfg.is_file():
+                raise FileNotFoundError(f"Shared config moved. Update {marker} or set an explicit config.")
+        if (marker.is_file() or SKILL_ROOT.parent.name == "skills") and shared_cfg.is_file():
             _clean_update(cfg, json.loads(shared_cfg.read_text(encoding="utf-8-sig")))
 
     explicit = config_path or os.environ.get("STYLE_LORA_CONFIG")

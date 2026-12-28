@@ -195,7 +195,8 @@ def render_plan(plan_path: Path, out_dir: Path, port: int) -> None:
 
             if img_path.exists() and rec_path.exists():
                 saved = json.loads(rec_path.read_bytes())
-                if saved.get("sha256") == sha256_bytes(img_path.read_bytes()) and saved.get("graph") == graph:
+                if (saved.get("lora_sha256") == lora_sha and saved.get("graph") == graph
+                        and saved.get("sha256") == sha256_bytes(img_path.read_bytes())):
                     done += 1
                     continue
 

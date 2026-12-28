@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import os
 import re
 import subprocess
@@ -14,6 +13,7 @@ _SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
+from training_plan import resolve_plan
 from config import SKILL_ROOT, get_path, is_placeholder, load_config
 
 
@@ -40,8 +40,9 @@ def main() -> int:
     p = argparse.ArgumentParser(description="Train a Pure-DiT Prodigy Anima LoRA from a frozen run directory.")
     p.add_argument("run", type=Path, help="Frozen run directory produced by freeze_prodigy.py")
     p.add_argument("--name", default="anima_prodigy", help="Output LoRA base name (ASCII alnum/_/-)")
-    p.add_argument("--epochs", type=_bounded_int(0, 40), default=0, help="0 = auto (continuous warmup + per-group exposure formula)")
-    p.add_argument("--dim", type=_bounded_int(0, 128), default=0, help="0 = auto (ceil((16+4*N)/16)*16 in [32, 96])")
+    p.add_argument("--plan-only", action="store_true", help="Print JSON without loading models or writing files")
+    p.add_argument("--epochs", type=_bounded_int(0, 40), default=0, help="0 = automatic")
+    p.add_argument("--dim", type=_bounded_int(0, 128), default=0, help="0 = automatic")
     p.add_argument("--alpha", type=_bounded_int(0, 128), default=0, help="0 = auto (dim // 2)")
     p.add_argument("--swap", type=_bounded_int(0, 28), default=16)
     p.add_argument("--config", type=Path, default=None, help="Optional explicit config.json path")
@@ -51,18 +52,25 @@ def main() -> int:
     if not re.fullmatch(r"[A-Za-z0-9_-]+", a.name):
         raise ValueError(f"Invalid --name {a.name!r}; use only ASCII letters, digits, '_' and '-'.")
 
-    cfg = load_config(a.config)
-    sd_scripts = get_path(cfg, "sd_scripts_dir", required=True)
-    extra_site = get_path(cfg, "extra_site_dir", required=False)
-    models_dir = get_path(cfg, "models_dir", required=True)
-    py = _resolve_python(cfg)
-    anima_unet = str(cfg.get("anima_unet") or "anima-base-v1.0.safetensors")
-    anima_clip = str(cfg.get("anima_clip") or "qwen_3_06b_base.safetensors")
-    anima_vae = str(cfg.get("anima_vae") or "qwen_image_vae.safetensors")
-
     root = a.run.resolve(strict=True)
     if not (root / "dataset.toml").is_file():
         raise FileNotFoundError(f"Missing dataset.toml in {root}; run freeze_prodigy.py first.")
+
+    try:
+        plan = resolve_plan(root, a.epochs, a.dim, a.alpha)
+    except (ValueError, OSError) as exc:
+        p.error(str(exc))
+    if a.plan_only:
+        print(json.dumps(plan))
+        return 0
+    for warning in plan["warnings"]:
+        print("WARNING:", warning, file=sys.stderr)
+    if not plan["teacher_admitted"]:
+        p.error("Missing transfer_review. Review all groups before training.")
+    if plan["blocked"]:
+        p.error("Review small quota and specify --epochs before training.")
+    num_groups, img_count = plan["groups"], plan["images"]
+    dim, alpha, epochs = plan["dim"], plan["alpha"], plan["epochs"]
 
     out_weight = root / "weights" / f"{a.name}.safetensors"
     if out_weight.exists():
@@ -81,35 +89,16 @@ def main() -> int:
             f"Training budget reached (3 prior runs in {job_root}). Pass --allow-additional-run only if explicitly justified."
         )
 
-    img_count = len(list((root / "dataset").glob("*.png")))
-    if img_count < 8:
-        raise ValueError(f"Dataset too small ({img_count} images).")
+    cfg = load_config(a.config)
+    sd_scripts = get_path(cfg, "sd_scripts_dir", required=True)
+    extra_site = get_path(cfg, "extra_site_dir", required=False)
+    models_dir = get_path(cfg, "models_dir", required=True)
+    py = _resolve_python(cfg)
+    anima_unet = str(cfg.get("anima_unet") or "anima-base-v1.0.safetensors")
+    anima_clip = str(cfg.get("anima_clip") or "qwen_3_06b_base.safetensors")
+    anima_vae = str(cfg.get("anima_vae") or "qwen_image_vae.safetensors")
 
-    num_groups = 1
-    groups_path = root / "groups.json"
-    if groups_path.is_file():
-        gdoc = json.loads(groups_path.read_text(encoding="utf-8-sig"))
-        if isinstance(gdoc.get("groups"), list) and gdoc["groups"]:
-            num_groups = len(gdoc["groups"])
-
-    auto_dim = min(96, max(32, math.ceil((16 + 4 * num_groups) / 16) * 16))
-    dim = a.dim if a.dim > 0 else auto_dim
-    if not 8 <= dim <= 128:
-        raise ValueError(f"--dim must be 0 (auto) or in [8, 128], got {a.dim}")
-    alpha = a.alpha if a.alpha > 0 else max(4, dim // 2)
-    if not 4 <= alpha <= 128:
-        raise ValueError(f"--alpha must be 0 (auto) or in [4, 128], got {a.alpha}")
-
-    epochs = a.epochs
-    if epochs == 0:
-        # Two continuous physical constraints (no hard bucket cliffs):
-        # 1. Total-step Prodigy warmup floor: total_steps >= 300 (governs N=1)
-        # 2. Per-group anti-forgetting exposure: min(300, 180 + 20 * N) steps/group
-        imgs_per_group = max(1, img_count // num_groups)
-        min_steps_per_group = max(300 / num_groups, min(300, 180 + 20 * num_groups))
-        epochs = min(24, max(12, math.ceil(min_steps_per_group / imgs_per_group)))
-
-    save_every = 4 if epochs >= 16 else 2
+    save_every = plan["save_every"]
 
     (root / "weights").mkdir(parents=True, exist_ok=True)
     (root / "tmp").mkdir(parents=True, exist_ok=True)
@@ -138,13 +127,8 @@ def main() -> int:
 
     mode_meta = {
         "python": py,
-        "recipe": "pure_dit_prodigy_mres_24artists",
-        "groups": num_groups,
-        "images": img_count,
-        "epochs": epochs,
-        "total_steps": img_count * epochs,
-        "dim": dim,
-        "alpha": alpha,
+        "recipe": "pure_dit_prodigy_mres",
+        **plan,
         "swap": a.swap,
         "multires_noise_iterations": 6,
         "multires_noise_discount": 0.3,
@@ -170,7 +154,7 @@ def main() -> int:
         "--optimizer_type", "Prodigy",
         "--optimizer_args", "decouple=True", "weight_decay=0.01", "d_coef=2.0", "use_bias_correction=True", "safeguard_warmup=True", "betas=0.9,0.99",
         "--learning_rate", "1.0",
-        "--lr_scheduler", "cosine",
+        "--lr_scheduler", plan["scheduler"],
         "--timestep_sampling", "sigmoid",
         "--multires_noise_iterations", "6",
         "--multires_noise_discount", "0.3",

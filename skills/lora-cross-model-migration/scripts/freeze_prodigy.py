@@ -14,6 +14,7 @@ _SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
+from training_plan import teacher_gate
 from groups import expand, inspect, put, read
 
 ARTISTS_JSON = Path(__file__).resolve().parent.parent / "references" / "danbooru_artists.json"
@@ -96,6 +97,7 @@ def main() -> None:
     src = inspect(Path(plan["lora"]))
     manifest = read(a.author)
     author_words = expand(src, manifest)
+    teacher_gate(manifest, len(author_words))
     cur = read(a.curation)
     artist_set = _known_artists()
 
@@ -121,6 +123,15 @@ def main() -> None:
     rows = plan["rows"]
     by_name = {r["name"]: r for r in rows}
     framing_override = cur.get("framing_override") or {}
+    front_floor = cur.get("min_front_full", 0)
+    if type(front_floor) is not int or front_floor < 0:
+        raise ValueError("min_front_full must be a nonnegative integer")
+    angles = cur.get("angle_override") or {}
+    def front_full(n):
+        row = by_name[n]
+        return (framing_override.get(n, row.get("framing")) == "full body"
+                and angles.get(n, row.get("angle")) == "straight-on")
+
     row_extras_map = cur.get("row_extras") or {}
     row_omit_map = cur.get("row_omit") or {}
 
@@ -167,11 +178,17 @@ def main() -> None:
                         idx for idx, nm in enumerate(keep_list)
                         if framing_override.get(nm, by_name[nm].get("framing", "")) == largest_framing
                     ]
+                    if sum(map(front_full, keep_list)) <= front_floor:
+                        cand_idxs = [i for i in cand_idxs if not front_full(keep_list[i])]
+                        if not cand_idxs:
+                            cand_idxs = [i for i, name in enumerate(keep_list) if not front_full(name)]
+                            if not cand_idxs:
+                                raise ValueError("Quota too small for front full coverage")
                     drop_idx = max(
                         cand_idxs,
                         key=lambda idx: (
                             0 if by_name[keep_list[idx]].get("angle", "") == "straight-on" else 1,
-                            fa_counts[(largest_framing, by_name[keep_list[idx]].get("angle", ""))],
+                            fa_counts[(framing_override.get(keep_list[idx], by_name[keep_list[idx]].get("framing", "")), by_name[keep_list[idx]].get("angle", ""))],
                             asp_counts[
                                 "land" if by_name[keep_list[idx]]["width"] > by_name[keep_list[idx]]["height"]
                                 else ("port" if by_name[keep_list[idx]]["height"] > by_name[keep_list[idx]]["width"] else "sq")
@@ -192,10 +209,33 @@ def main() -> None:
     if len(set(counts.values())) != 1:
         raise ValueError(f"Non-uniform per-group counts (all groups must share identical quota): {dict(counts)}")
     quota = next(iter(counts.values()))
+    if len(set(selected_names)) != len(selected_names):
+        raise ValueError("Duplicate image in selection")
+    for gi in counts:
+        coverage = sum(front_full(n) for n in selected_names if by_name[n]["group"] == gi)
+        if coverage < front_floor:
+            raise ValueError(f"Group {gi}: {coverage} front full views, requested {front_floor}")
+
 
     out = a.out_dir.resolve()
     if out.exists():
         raise FileExistsError(f"Output run directory already exists: {out}")
+    # Check all selected render records before creating a partially frozen run.
+    for name in selected_names:
+        row = by_name[name]
+        record = read(a.teacher_dir / f"{name}.json")
+        strength = float(row.get("weight", plan.get("weight", 0.8)))
+        loaders = [node["inputs"] for node in record.get("graph", {}).values()
+                   if node.get("class_type") == "LoraLoader"
+                   and node["inputs"].get("lora_name") == Path(plan["lora"]).name]
+        if len(loaders) != 1 or any(loaders[0].get(key) != strength for key in ("strength_model", "strength_clip")):
+            raise ValueError(f"Teacher strength mismatch or missing loader evidence on {name}")
+        expected = {"seed": int(row["seed"]), "prompt": row["prompt"],
+                    "negative": row.get("negative", plan.get("negative", "")),
+                    "lora_sha256": src["sha256"]}
+        for field, value in expected.items():
+            if record.get(field) != value:
+                raise ValueError(f"Teacher plan mismatch on {name}: {field}")
     ds_dir = out / "dataset"
     ds_dir.mkdir(parents=True)
 
@@ -232,7 +272,7 @@ def main() -> None:
 
         l1_tags = [t for t in split_tags(layer1_groups[gi - 1]["prompt"]) if t.lower() not in omit_set]
         pose_parts: list[str] = []
-        for p in (framing, r.get("body", ""), r.get("arm", ""), r.get("angle", "")):
+        for p in (framing, r.get("body", ""), r.get("arm", ""), angles.get(n, r.get("angle", ""))):
             pose_parts.extend(split_tags(str(p)))
         scene_parts = extra_row_tags + pose_parts + bg_tags + ([artist_tag] if artist_tag else [])
         caption_tags = dedupe_tags(l1_tags + scene_parts)
@@ -244,6 +284,7 @@ def main() -> None:
             "name": n,
             "group": gi,
             "seed": r["seed"],
+            "teacher_strength": r.get("weight", plan.get("weight", 0.8)),
             "sha256": h,
             "size": [w, ht],
             "framing": framing,

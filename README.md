@@ -11,9 +11,9 @@ Clone once, fill one `config.json`, and run directly in **Antigravity**, **Codex
 | Skill | Purpose | Supported Architectures | Key Highlights |
 | :--- | :--- | :--- | :--- |
 | [**`style-lora-training`**](skills/style-lora-training/README.md) | Artist-agnostic **Style LoRA** training, SVD weight forensics, and 3-probe visual evaluation | **Anima Base 1.0**, **SDXL / Illustrious / NoobAI** | ComfyUI-native `train_llm_adapter` + real Rectified-Flow `noise_offset` hook + `shift=2.5` + block-wise LR weighting to prevent viewpoint (`from behind`) collapse and dark-shadow lock-in; BPP thumbnail & censor-tag separation auditing; prepare-only safe default |
-| [**`lora-cross-model-migration`**](skills/lora-cross-model-migration/README.md) | Distill existing **Character LoRAs** (single- or multi-outfit) from SDXL/Illustrious/Pony into Anima | **SDXL / Illustrious / Pony → Anima Base 1.0** | 24 visually-audited Danbooru artist pool + no-artist `REF` consistency anchor + 3-layer prompting + Pure DiT `Prodigy` with `multires_noise` and dynamic group scaling, verified at strict `0.8` inference weight |
+| [**`lora-cross-model-migration`**](skills/lora-cross-model-migration/README.md) | Distill existing **Character LoRAs** (single- or multi-outfit) from SDXL/Illustrious/Pony into Anima | **SDXL / Illustrious / Pony → Anima Base 1.0** | 24 visually-audited Danbooru artist pool + no-artist `REF` consistency anchor + 3-layer prompting + Pure DiT `Prodigy` with `multires_noise`, a rank-32 baseline and independent checkpoint review, paired comparisons at a configurable strength (default `0.8`) |
 
-Each skill under `skills/` is **100% self-contained** (has its own `SKILL.md`, `README.md`, `agents/openai.yaml`, `config.example.json`, `scripts/`, and `references/`), while automatically inheriting the shared root `config.json` when installed from this repository.
+Each skill under `skills/` is packaged separately (has its own `SKILL.md`, `README.md`, `agents/openai.yaml`, `config.example.json`, `scripts/`, and `references/`), while automatically inheriting the shared root `config.json` when installed from this repository.
 
 ---
 
@@ -109,7 +109,7 @@ anima-lora-skills/
 
 - **Zero hardcoded artist, character, or personal paths**: All local paths live in gitignored `config.json` or environment variables.
 - **Prepare-only by default** (`style-lora-training`): `train.py` prints the exact plan and writes `run_meta.json` without touching the GPU unless `--execute` is passed.
-- **Bounded visual inspection**: Contact sheets and evaluation grids are capped to ≤1200 px / ≤400 KB JPEGs so multimodal agent sessions never hit context payload limits.
+- **Bounded visual inspection**: Contact sheets and evaluation grids are capped to ≤1200 px / ≤400 KB JPEGs by default.
 - **Isolated ComfyUI evaluation**: Evaluation scripts spawn a clean temporary ComfyUI instance on a dedicated port and shut it down automatically after rendering.
 
 ---
@@ -117,3 +117,19 @@ anima-lora-skills/
 ## License
 
 Released under the [MIT License](LICENSE).
+
+## Release 1.2
+
+- Character migration requires a documented outfit target per group. Use the [checkpoint decision guide](skills/lora-cross-model-migration/references/training-parameters.md). Preview with `--plan-only`. An intermediate checkpoint and a shortened cosine run follow different schedules.
+- Style training uses [architecture-specific presets](skills/style-lora-training/references/recipes.md). Preview before using `--execute`. Bring your own prompts, held-out references and inference checkpoint for visual evaluation.
+- Keep local configuration, personal training inputs, evaluation records and generated outputs outside the source tree.
+
+## Validation standard v1.0
+
+[Protocol and review schema](skills/lora-cross-model-migration/references/validation.md). Each skill carries a standalone copy. The migration teacher starts at 1.0 with a paired 0.8 probe. Deployment evaluation still defaults to 0.8. Check author guidance before rendering. Check [teacher admission and the training schedule](skills/lora-cross-model-migration/references/training-parameters.md) before preparing data. Both skills support `audit_review.py review.json` for evidence coverage.
+
+## Offline review and compatibility
+
+Run `python -B tests/test_cli.py` with Pillow installed. Install PyTorch and safetensors for the optional CPU weight checks. No GPU or model downloads are needed. Migration uses one schedule for both preview and training. Preview with `--plan-only` before authorizing training. [Migration evidence guide](skills/lora-cross-model-migration/references/evidence.md) · [Style evaluation](skills/style-lora-training/SKILL.md#reference-based-evaluation).
+
+New copy installs read the repository config via a local .shared-config path. Keep the repository available and update that file after moving it. Skill-local config overrides shared values. For an independent copy, set MIGRATION_CONFIG or STYLE_LORA_CONFIG explicitly. Existing installations are unchanged.

@@ -1,7 +1,8 @@
-"""Minimal 0.8-weight evaluation: outfit Teacher vs Anima restoration, Base unseen-outfit check, and quick OOD check."""
+"""Paired evaluation (default 0.8): outfit Teacher vs Anima restoration, Base unseen-outfit check, and quick OOD check."""
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 from PIL import Image, ImageDraw
@@ -11,6 +12,7 @@ if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
 from config import load_config
+from sheet import save_preview
 from groups import put, read
 
 TEACHER_QUALITY = "masterpiece, best quality, highres, clean lineart, balanced lighting, natural colors, 1girl, solo"
@@ -23,13 +25,6 @@ ANIMA_NEG = (
     "worst quality, low quality, score_1, score_2, score_3, bad anatomy, extra limbs, "
     "extra people, 2girls, multiple girls, watermark, text, blurry"
 )
-
-# Minimal 2 unseen cross-style outfits for Identity-Only / Base (Appearance) groups (1 seed each, Anima 0.8 only)
-BASE_UNSEEN_OUTFITS = [
-    ("maid", "maid outfit, black dress, white apron, maid headdress, white thighhighs, black footwear"),
-    ("sailor", "serafuku, blue sailor collar, white shirt, red neckerchief, pleated blue skirt, white socks, black loafers"),
-]
-
 
 def _detect_base_group(run: Path, override: int | None) -> int | None:
     if override is not None:
@@ -47,7 +42,26 @@ def _detect_base_group(run: Path, override: int | None) -> int | None:
     return None
 
 
+def confirmation_rows(rows, seeds):
+    return [dict(row, seed=seed, name=f"{row['name']}_s{i}")
+            for row in rows for i, seed in enumerate(seeds, 1)]
+
+
 def cmd_plan(args) -> None:
+    if not 0 < args.strength < float("inf"):
+        raise ValueError("Strength must be positive and finite")
+    outfits = []
+    if args.outfits:
+        choices = read(args.outfits)
+        if not isinstance(choices, dict) or not choices or any(
+            not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", key)
+            or not isinstance(prompt, str) or not prompt.strip()
+            for key, prompt in choices.items()
+        ) or len({key.lower() for key in choices}) != len(choices):
+            raise ValueError("Provide distinct outfit names and nonempty prompts")
+        outfits = list(choices.items())
+    teacher_quality = TEACHER_QUALITY.replace("1girl, solo", args.subject)
+    anima_quality = ANIMA_QUALITY.replace("1girl, solo", args.subject)
     run = args.run.resolve()
     weight = args.weight.resolve(strict=True)
     out = args.eval_dir.resolve()
@@ -58,10 +72,16 @@ def cmd_plan(args) -> None:
     groups_doc = read(run / "groups.json")
     groups = groups_doc["groups"]
     seeds = [int(s.strip()) for s in args.seeds.split(",") if s.strip()]
+    if args.confirm and len(set(seeds)) < 2:
+        raise ValueError("Confirmation requires at least two distinct seeds")
+    if len(set(seeds)) != len(seeds):
+        raise ValueError("Duplicate seeds")
     if not seeds:
         raise ValueError("Provide at least 1 unseen seed (e.g. 920301,920302)")
 
     base_group = _detect_base_group(run, args.base_group)
+    if base_group is not None and not outfits:
+        raise ValueError("Legacy base diagnostics require explicit --outfits. No default outfit is inferred.")
     outfit_groups = [g for g in groups if g["group"] != base_group]
 
     teacher_rows = []
@@ -76,7 +96,7 @@ def cmd_plan(args) -> None:
                 "seed": seed,
                 "width": 768,
                 "height": 1024,
-                "prompt": f"{TEACHER_QUALITY}, {g['author_prompt']}, full body, standing, straight-on, simple background, grey background",
+                "prompt": f"{teacher_quality}, {g['author_prompt']}, full body, standing, straight-on, simple background, grey background",
                 "negative": TEACHER_NEG,
             })
             # Layer 1 prompt ONLY (no artist tags!)
@@ -86,30 +106,33 @@ def cmd_plan(args) -> None:
                 "seed": seed,
                 "width": 768,
                 "height": 1024,
-                "prompt": f"{ANIMA_QUALITY}, {g['prompt']}, full body, standing, straight-on, simple background, grey background",
+                "prompt": f"{anima_quality}, {g['prompt']}, full body, standing, straight-on, simple background, grey background",
                 "negative": ANIMA_NEG,
             })
 
-    # Base / Appearance group: skip meaningless bare-outfit T|A; render 2 unseen cross-style outfits x 1 seed (Anima 0.8 only)
+    # Optional diagnostic prompts do not qualify a base-only run for delivery.
     base_rows = []
     if base_group is not None:
         bg = next(g for g in groups if g["group"] == base_group)
-        for oi, (tag_name, outfit_prompt) in enumerate(BASE_UNSEEN_OUTFITS, 1):
+        for oi, (tag_name, outfit_prompt) in enumerate(outfits, 1):
             base_rows.append({
                 "name": f"base_g{base_group:02d}_{tag_name}",
                 "group": base_group,
                 "seed": seeds[0] + 100 + oi,
                 "width": 768,
                 "height": 1024,
-                "prompt": f"{ANIMA_QUALITY}, {bg['prompt']}, {outfit_prompt}, full body, standing, straight-on, simple background, grey background",
+                "prompt": f"{anima_quality}, {bg['prompt']}, {outfit_prompt}, full body, standing, straight-on, simple background, grey background",
                 "negative": ANIMA_NEG,
             })
 
+    if args.confirm:
+        base_rows = confirmation_rows(base_rows, seeds)
     put(out / "teacher_plan.json", {
         "teacher": True,
         "checkpoint": cfg["teacher_checkpoint"],
         "lora": src["source"],
-        "weight": 0.8,
+        "weight": args.strength,
+        "allow_custom_weight": args.strength != 0.8,
         "steps": 24,
         "cfg": 4.5,
         "sampler": "euler_ancestral",
@@ -121,7 +144,8 @@ def cmd_plan(args) -> None:
         "teacher": False,
         "checkpoint": cfg["anima_unet"],
         "lora": str(weight),
-        "weight": 0.8,
+        "weight": args.strength,
+        "allow_custom_weight": args.strength != 0.8,
         "steps": 24,
         "cfg": 4.0,
         "sampler": "euler_ancestral",
@@ -140,23 +164,28 @@ def cmd_plan(args) -> None:
         ood_ids = [1, (n + 1) // 2, n]
 
     ood_rows = []
+    if not all(1 <= gi <= n for gi in ood_ids):
+        raise ValueError("Invalid OOD group")
     for idx, gi in enumerate(ood_ids, 1):
         g = groups[gi - 1]
-        extra = f", {BASE_UNSEEN_OUTFITS[0][1]}" if gi == base_group else ""
+        extra = f", {outfits[0][1]}" if gi == base_group else ""
         ood_rows.append({
             "name": f"ood_g{gi:02d}",
             "group": gi,
             "seed": seeds[0] + 200 + idx,
             "width": 768,
             "height": 1024,
-            "prompt": f"{ANIMA_QUALITY}, {g['prompt']}{extra}, upper body, holding book, bookstore, wooden shelves, warm indoor lighting, depth of field",
+            "prompt": f"{anima_quality}, {g['prompt']}{extra}, {args.scene}",
             "negative": ANIMA_NEG,
         })
+    if args.confirm:
+        ood_rows = confirmation_rows(ood_rows, seeds)
     put(out / "ood_plan.json", {
         "teacher": False,
         "checkpoint": cfg["anima_unet"],
         "lora": str(weight),
-        "weight": 0.8,
+        "weight": args.strength,
+        "allow_custom_weight": args.strength != 0.8,
         "steps": 24,
         "cfg": 4.0,
         "sampler": "euler_ancestral",
@@ -167,6 +196,8 @@ def cmd_plan(args) -> None:
     put(out / "eval_meta.json", {
         "run": str(run),
         "weight": str(weight),
+        "strength": args.strength,
+        "subject": args.subject,
         "groups": n,
         "base_group": base_group,
         "outfit_groups": [g["group"] for g in outfit_groups],
@@ -177,7 +208,7 @@ def cmd_plan(args) -> None:
     total = len(teacher_rows) + len(cand_rows) + len(base_rows) + len(ood_rows)
     print(
         f"Planned minimal eval in {out}: {len(teacher_rows)} teacher + {len(cand_rows)} anima outfit + "
-        f"{len(base_rows)} base unseen-outfit + {len(ood_rows)} OOD = {total} images (all at 0.8)"
+        f"{len(base_rows)} base unseen-outfit + {len(ood_rows)} OOD = {total} images (all at {args.strength})"
     )
 
 
@@ -193,7 +224,7 @@ def tile(path: Path, label: str, tw: int, th: int) -> Image.Image:
 def cmd_sheet(args) -> None:
     ev = args.eval_dir.resolve()
     meta = read(ev / "eval_meta.json")
-    outfit_groups = meta.get("outfit_groups") or list(range(1, meta["groups"] + 1))
+    outfit_groups = meta["outfit_groups"] if "outfit_groups" in meta else list(range(1, meta["groups"] + 1))
     n_seeds = len(meta["seeds"])
     tw, th = args.tile_w, args.tile_h
 
@@ -208,20 +239,26 @@ def cmd_sheet(args) -> None:
                 y = row_idx * (th + 24)
                 sheet.paste(t_cell, ((si - 1) * 2 * tw, y))
                 sheet.paste(a_cell, (((si - 1) * 2 + 1) * tw, y))
+            if sheet.height > 1200:
+                # Keep readable rows when the overview is too small for detail review.
+                y = row_idx * (th + 24)
+                save_preview(sheet.crop((0, y, sheet.width, y + th + 24)), ev / f"compare_g{gi:02d}.jpg")
         out_cmp = ev / "compare_all.jpg"
-        sheet.save(out_cmp, quality=90)
+        save_preview(sheet, out_cmp)
         print(f"Saved {out_cmp} ({sheet.size[0]}x{sheet.size[1]})")
 
     # Combine Base unseen-outfit checks (if any) and OOD checks into compact horizontal sheets
     base_names = meta.get("base_rows") or []
     base_imgs = [ev / "cand" / f"{n}.png" for n in base_names if (ev / "cand" / f"{n}.png").is_file()]
+    if len(base_imgs) != len(base_names):
+        raise FileNotFoundError("Missing expected Base evaluation image")
     if base_imgs:
         bw, bh = 384, 512
         base_sheet = Image.new("RGB", (len(base_imgs) * bw, bh + 24), (230, 230, 230))
         for i, p in enumerate(base_imgs):
             base_sheet.paste(tile(p, p.stem, bw, bh), (i * bw, 0))
         out_base = ev / "base_unseen_check.jpg"
-        base_sheet.save(out_base, quality=92)
+        save_preview(base_sheet, out_base)
         print(f"Saved {out_base} ({base_sheet.size[0]}x{base_sheet.size[1]})")
 
     ood_dir = ev / "ood"
@@ -232,7 +269,7 @@ def cmd_sheet(args) -> None:
         for i, p in enumerate(ood_imgs):
             ood_sheet.paste(tile(p, p.stem, ow, oh), (i * ow, 0))
         out_ood = ev / "ood_check.jpg"
-        ood_sheet.save(out_ood, quality=92)
+        save_preview(ood_sheet, out_ood)
         print(f"Saved {out_ood} ({ood_sheet.size[0]}x{ood_sheet.size[1]})")
 
 
@@ -243,6 +280,11 @@ def main() -> None:
     p1.add_argument("run", type=Path)
     p1.add_argument("weight", type=Path)
     p1.add_argument("eval_dir", type=Path)
+    p1.add_argument("--confirm", action="store_true", help="Use every seed for Base and OOD cases too")
+    p1.add_argument("--outfits", type=Path, help="Legacy diagnostics only: JSON name to outfit prompt")
+    p1.add_argument("--subject", default="1girl, solo")
+    p1.add_argument("--scene", default="upper body, holding book, bookstore, wooden shelves, warm indoor lighting, depth of field")
+    p1.add_argument("--strength", type=float, default=0.8)
     p1.add_argument("--seeds", default="920301,920302")
     p1.add_argument("--ood-groups", default="")
     p1.add_argument("--base-group", type=int, default=None, help="Override detected base_index group (0 to disable)")

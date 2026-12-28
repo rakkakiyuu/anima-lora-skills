@@ -1,6 +1,6 @@
 # LoRA Cross-Model Migration (SDXL / Illustrious / Pony → Anima)
 
-An **Agent Skill** and reproducible cross-platform pipeline for distilling character LoRAs from **SDXL / Illustrious / Pony** into **Anima (`anima-base-v1.0`)** — achieving accurate multi-outfit restoration at strict **`0.8` inference weight** while remaining cleanly compatible with external Anima style LoRAs.
+An **Agent Skill** and reproducible cross-platform pipeline for distilling character LoRAs from **SDXL / Illustrious / Pony** into **Anima (`anima-base-v1.0`)** using paired source and target checks. The default comparison strength is `0.8`. Check compatibility with the intended style adapters separately.
 
 Works out of the box with **Antigravity**, **Codex**, **Claude Code**, or as a standalone CLI pipeline on **Windows / Linux / macOS**.
 
@@ -12,14 +12,14 @@ Naive SDXL → Anima character LoRA distillation usually fails in one of two way
 1. **Style hijack**: Rendering teacher datasets in a single art style causes Anima's DiT weights to memorize that style, overpowering external style LoRAs at inference time.
 2. **Silhouette / outfit collapse**: Dropping `multires_noise` or relying only on coarse author triggers causes Anima's base priors to override complex or anti-prior outfits (especially at `0.8` weight).
 
-This skill solves both with four empirically validated design choices:
-- **24 Visually-Audited Danbooru Artists (`0.50` default weight) + Low-Variance Front/Back Turnaround Coverage + Targeted Top-Up** ([`references/danbooru_artists.json`](references/danbooru_artists.json)): Color-faithful, watermark-free, non-chibi artists evenly distributed across 18 large-subject turnaround slots per outfit (`6 full body` + `6 cowboy shot` + `6 upper body`, each split `3 front / 2 back / 1 side` → `9 front + 6 back + 3 side`; 89% alternating white/grey studio + 2 minimal soft-bokeh anchors; 4 clean buckets with 2 landscape sitting shots; zero headless/garment-invasive tags; explicit `distant, wide shot, small figure, head out of frame, cropped head` negative guard), paired with 1 no-artist reference image per group (`ref_requests.json`) pinned to Step 3 review sheets for strict low-variance curation — and `plan_dataset.py --topup` rerolls only shortfall slots (fresh seed + unused artist; `render.py` skips all valid slots) until every group stabilizes at target quota.
+These defaults are starting points. Follow the [validation standard](references/validation.md) before training.
+- **Teacher selection**. Compare matched no-artist full-body samples at 0.8 and 1.0 when supported. Review identity, wardrobe and artifacts before choosing the teacher strength. The default 18-image plan includes 8 full, 6 cowboy and 4 upper-body views per group.
 - **3-Layer Prompting**:
   - **Author Verbatim**: Preserves original published triggers unchanged (verifies against `.civitai.info` when present, or validates manual `author.json` groups when absent).
   - **Layer 1 (`groups.json`, inference & export)**: Author triggers + WD14-assisted, visually `REF`-verified incremental appearance/garment details (including disambiguating generic umbrella tags like `fake animal ears` → `cat ears`; `freeze_prodigy.py` blocks non-clothing/artist tags).
   - **Layer 2 (`.txt`, training only)**: Layer 1 + observed framing/pose/clean studio or soft-bokeh scene + that image's individual `artist_tag`.
-- **Pure DiT + Prodigy + `multires_noise` + Under-Training Guard**: Trains only the **280 DiT modules** (`--network_train_unet_only`, no Qwen3 TE, no LLM Adapter to avoid cross-outfit color bleed) with `Prodigy (d_coef=2.0, cosine)`, `multires_noise (6, 0.3)`, and `noise_offset (0.03)`.
-- **Dynamic Capacity & Per-Group Step Scaling**: `1–5` outfits → `dim=32, alpha=16`, `6+` outfits → `dim=48, alpha=24`; `1` outfit → `20 ep` (≥280 steps/g), `2–5` outfits → `14 ep` (≥210 steps/g), `6+` outfits → `20 ep` (≥300 steps/g); `weights.py` checks `eff2_per_group >= 1.5` (`6+` outfits; `>= 1.0` for `1–5`) & `max_up <= 0.035`, verified at strict `0.8` weight with unseen seeds + OOD bookstore scenes.
+- **Pure DiT + Prodigy + `multires_noise` + checkpoint review**: Trains only the **280 DiT modules** (`--network_train_unet_only`, no Qwen3 TE, no LLM Adapter to avoid cross-outfit color bleed) with `Prodigy (d_coef=2.0, cosine)`, `multires_noise (6, 0.3)`, and `noise_offset (0.03)`.
+- **Training**. Start with rank 32 / alpha 16 and a 20-epoch cosine horizon. Review checkpoints every four epochs with independent confirmation before delivery. Apply the [teacher gate and schedule](references/training-parameters.md). Preview with `train.py RUN --plan-only`.
 
 ---
 
@@ -27,8 +27,7 @@ This skill solves both with four empirically validated design choices:
 
 | Mode | Best For | Key Adjustment |
 | :--- | :--- | :--- |
-| **Standard Fixed-Outfit** *(default)* | Single or multi-outfit character LoRAs (1–11+ outfits) | 24-artist pool + Layer 1 garment details + Pure DiT Prodigy |
-| **Identity-Only (Outfit-Free)** | Single-trigger characters or `Appearance` base groups | Varied non-repeating outfits on teacher images; **invert tagging** via `row_extras` (zero outfits in Layer 1, full temporary outfit tags in Layer 2 `.txt`) |
+| **Standard Fixed-Outfit** *(default)* | Single or multi-outfit character LoRAs with documented outfit targets | 24-artist pool + Layer 1 garment details + Pure DiT Prodigy |
 | **Style-Preserving / Dual-Track Switch** | Anime-screencap or strong native-style source LoRAs | 50/50 Track A (native style + style tag) vs Track B (24-artist pool + `row_omit` on style tag + `allow_custom_weight`) — see [`references/runbook.md`](references/runbook.md) |
 
 ---

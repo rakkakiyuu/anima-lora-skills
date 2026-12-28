@@ -20,7 +20,9 @@ def atomic_write(target: Path, data: bytes) -> None:
     os.replace(tmp, target)
 
 
-def export_bundle(weight: Path, run_dir: Path, out_dir: Path, name: str, cover: Path | None, dry_run: bool) -> None:
+def export_bundle(weight: Path, run_dir: Path, out_dir: Path, name: str, cover: Path | None, dry_run: bool, strength: float = 0.8) -> None:
+    if not 0 < strength < float("inf"):
+        raise ValueError("Strength must be positive and finite")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*\.safetensors", name) or ".." in name:
         raise ValueError(f"Unsafe filename: {name!r} (use ASCII letters, digits, '.', '_', '-' ending in .safetensors)")
 
@@ -47,7 +49,7 @@ def export_bundle(weight: Path, run_dir: Path, out_dir: Path, name: str, cover: 
     triggers = {
         "file": name,
         "base_model": "Anima",
-        "recommended_weight": 0.8,
+        "recommended_weight": strength,
         "sha256": digest,
         "groups": [
             {
@@ -90,11 +92,12 @@ def main() -> None:
     p.add_argument("--name", required=True, help="Output filename, e.g. Character_Anima.safetensors")
     p.add_argument("--run", type=Path, default=None, help="Run directory containing groups.json (defaults to weight's grandparent)")
     p.add_argument("--cover", type=Path, default=None, help="Optional PNG cover preview")
+    p.add_argument("--strength", type=float, default=0.8)
     p.add_argument("--write", action="store_true", help="Write files (default is dry-run)")
     a = p.parse_args()
     weight = a.weight.resolve(strict=True)
     run_dir = a.run.resolve(strict=True) if a.run else weight.parent.parent
-    export_bundle(weight, run_dir, a.out_dir.resolve(), a.name, a.cover, not a.write)
+    export_bundle(weight, run_dir, a.out_dir.resolve(), a.name, a.cover, not a.write, a.strength)
 
 
 if __name__ == "__main__":

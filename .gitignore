@@ -1,6 +1,7 @@
 # Local machine configuration (never commit personal paths)
 config.json
 skills/*/config.json
+.shared-config
 
 # Python bytecode & virtualenvs
 __pycache__/
