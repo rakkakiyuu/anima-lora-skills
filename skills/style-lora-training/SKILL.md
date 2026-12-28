@@ -58,3 +58,17 @@ Full commands and parameter tables live in [references/runbook.md](references/ru
 ## Reference-based evaluation
 
 Use `eval_style.py --probes probes.json --references originals --weights 0,1 --dry-run` with the usual arch, trigger, LoRA and output arguments. Example probes.json: `{"portrait":"portrait in daylight","motion":"running in profile"}`. Supply one held-out image per key, e.g. portrait.jpg and motion.png. Never use private originals in published examples. Each row starts with its reference, followed by matched seeds across weights. Weight zero omits the trigger and adapter. Run each checkpoint in a separate directory, recording steps and CFG. A change of sampler settings or checkpoint invalidates single-variable attribution. Dry runs only validate the plan. Visual agreement must be reviewed on rendered outputs.
+
+## Selection and delivery
+
+Freeze a reference set outside training, including related variants. Record the intended linework, palette and texture. For an existing baseline, retain its weight hash, trigger, architecture, adapter flags, effective samples, optimizer steps and schedule. Re-render it under the same settings. Historical grids with different samplers are illustrative only. The Anima LLM adapter is separate from text encoder training. Compare adapter on/off only on identical frozen data and schedules.
+
+Run the reference workflow above with all three probes, `--weights 0,0.7,0.8` and separate output folders. Use e.g. seed starts 100 and 200 for screening, 300 and 400 for confirmation. Keep seed ranges disjoint. After authorized rendering inspect each pair against its original. In each eval_plan.json set candidate checks to pass or fail for style (target features), control (pose and requested outfit), leakage (pass requires no unwanted motifs, text or copying), integrity (usable anatomy and image). Leave uncertain checks unknown. Preserve every failure.
+
+```sh
+python -B scripts/weights.py WEIGHT --json-out health.json
+python -B scripts/style_review.py WEIGHT health.json --strength 0.8 --screen s1/eval_plan.json s2/eval_plan.json
+python -B scripts/style_review.py WEIGHT health.json --strength 0.8 --screen s1/eval_plan.json s2/eval_plan.json --confirm c1/eval_plan.json c2/eval_plan.json
+```
+
+Screen each checkpoint and strength independently. Among those returning confirm, choose the closest reference match with least control loss, breaking ties by lower strength then earlier epoch. Lock selection before viewing confirmation. The checker requires at least two probes and two seed plans per phase. Never omit a required probe. Review means incomplete ratings. Diagnose weak style by checking references, trigger and exposure. For leakage inspect duplicates, frequency and captions, then try an earlier checkpoint or lower strength. Re-screen after changes and reserve fresh confirmation seeds. Only deliver after deliver status and manual inspection. Include hashes, settings, scope, failures and grids with the recommended weight. Keep private originals local. No automatic publishing or training.

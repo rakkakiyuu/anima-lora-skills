@@ -103,6 +103,13 @@ if "--help" not in sys.argv:
     conditioning = runpy.run_path(str(Path(__file__).with_name("conditioning.py")))
     conditioning["install"](AnimaTokenizeStrategy, _dataset_dir())
 
+if os.environ.get("MIGRATION_REVIEW_PAUSE") == "1":
+    if int(os.environ.get("WORLD_SIZE", "1")) != 1:
+        raise RuntimeError("Review pause requires single-process training")
+    import train_network
+    from review_pause import install
+    install(train_network.NetworkTrainer)
+
 target = repo / "anima_train_network.py"
 sys.argv[0] = str(target)
 runpy.run_path(str(target), run_name="__main__")

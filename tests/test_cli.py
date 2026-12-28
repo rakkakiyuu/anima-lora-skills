@@ -205,6 +205,87 @@ class Contracts(unittest.TestCase):
         self.assertEqual(self.cli(*cmd,fails=True),"")
         self.assertEqual(json.loads(report.read_text())["nan_inf"],1)
 
+    def test_checkpoint_hook(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        sys.path.insert(0, str(M))
+        import review_pause as pause
+
+        class Trainer:
+            def _save_model(self, *, args, accelerator, ckpt_name, epoch_no):
+                (args.output_dir / ckpt_name).write_bytes(str(epoch_no).encode())
+
+        pause.install(Trainer)
+        folder = self.d / "weights"
+        folder.mkdir()
+        def save(epoch):
+            Trainer()._save_model(args=SimpleNamespace(output_dir=folder, max_train_epochs=20),
+                                  accelerator=SimpleNamespace(num_processes=1),
+                                  ckpt_name=f"{epoch}.bin", epoch_no=epoch)
+
+        def respond(_):
+            req = pause.status(self.d)
+            self.assertTrue((folder / req["weight"]).is_file())
+            action = "review_next" if req["epoch"] == 4 else "deliver"
+            pause.signal(self.d, dict(req, action=action))
+
+        with patch.object(pause.time, "sleep", respond):
+            save(4)
+            with self.assertRaises(SystemExit) as stopped:
+                save(8)
+            self.assertEqual(stopped.exception.code, 0)
+            save(20)
+        self.assertEqual(pause.status(self.d)["epoch"], 8)
+
+    def test_pause_gate(self):
+        cmd = [M/"review_pause.py",self.d]
+        self.cli(*cmd,"--action","review_next",fails=True)
+        req = {"epoch":4,"weight_sha256":"a"*64,"ticket":"once"}
+        (self.d/"review-request.json").write_text(json.dumps(req))
+        self.assertIn("waiting",self.cli(*cmd))
+        self.cli(*cmd,"--stop")
+        self.assertIn("stop",self.cli(*cmd))
+        (self.d/"review-request.json").write_text(json.dumps(dict(req,ticket="next")))
+        self.assertIn("waiting",self.cli(*cmd))
+
+    def test_style_gate(self):
+        weight=self.d/"model.safetensors"
+        weight.write_bytes(b"model")
+        sha=lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
+        health=self.d/"health.json"
+        health.write_text(json.dumps(dict(sha256=sha(weight),nan_inf=0,arch="anima",modules=340)))
+        paths=[]
+        for seed in range(1,5):
+            rows=[]
+            for i,key in enumerate(("line","scene")):
+                ref=self.d/f"ref-{key}.png"
+                Image.new("RGB",(8,8),(0,i,20)).save(ref)
+                for strength in (0,0.8):
+                    img=self.d/f"{seed}-{key}-{strength}.png"
+                    Image.new("RGB",(8,8),(seed,i,int(10*strength))).save(img)
+                    rows.append(dict(probe=key,seed=seed*10+i,weight=strength,image=img.name,
+                        prompt=key,checkpoint="demo",arch="anima",steps=24,cfg=4,
+                        width=8,height=8,negative="",lora_sha256=sha(weight),sha256=sha(img),
+                        reference=ref.name,reference_sha256=sha(ref)))
+            path=self.d/f"{seed}.json"
+            path.write_text(json.dumps(rows))
+            paths.append(path)
+        cmd=[S/"style_review.py",weight,health,"--strength","0.8","--screen",*paths[:2]]
+        self.assertEqual(json.loads(self.cli(*cmd))["action"],"review")
+        for path in paths:
+            rows=json.loads(path.read_text())
+            for row in rows:
+                row["checks"]=dict(style="pass",control="pass",leakage="pass",integrity="pass")
+            path.write_text(json.dumps(rows))
+        self.assertEqual(json.loads(self.cli(*cmd))["action"],"confirm")
+        self.cli(*cmd,"--confirm",*paths[:2],fails=True)
+        self.assertEqual(json.loads(self.cli(*cmd,"--confirm",*paths[2:]))["action"],"deliver")
+        rows[-1]["checks"]["control"]="fail"
+        path.write_text(json.dumps(rows))
+        self.assertEqual(json.loads(self.cli(*cmd,"--confirm",*paths[2:]))["action"],"diagnose")
+        weight.write_bytes(b"other")
+        self.cli(*cmd,fails=True)
+
     def test_custom_style(self):
         probes = self.d / "probes.json"
         probes.write_text(json.dumps({"silhouette": "a crane in flight"}))

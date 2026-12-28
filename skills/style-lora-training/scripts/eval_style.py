@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -193,6 +194,14 @@ def main() -> int:
         return 0
 
     lora_src = args.lora.resolve(strict=True)
+    weight_sha = hashlib.sha256(lora_src.read_bytes()).hexdigest()
+    for item in plan:
+        ref = item["reference"]
+        item.update(arch=args.arch, width=args.width, height=args.height, negative=DEFAULT_NEGATIVE,
+                    lora_sha256=weight_sha,
+                    reference_sha256=hashlib.sha256(Path(ref).read_bytes()).hexdigest() if ref else None)
+        if ref and item["weight"]:
+            item["checks"] = dict.fromkeys(("style","control","leakage","integrity"), "unknown")
     port = int(cfg.get("comfyui_port", 18282))
     out_dir = args.out.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -224,6 +233,7 @@ def main() -> int:
             img_bytes = backend.wait_image(pid, save_node)
             fname = f"{item['probe']}_w{w:.2f}.png"
             (out_dir / fname).write_bytes(img_bytes)
+            item.update(image=fname, sha256=hashlib.sha256(img_bytes).hexdigest())
             im = Image.open(io.BytesIO(img_bytes))
             im.load()
             cells.append((im, f"{item['probe']} | w={w:.2f}"))

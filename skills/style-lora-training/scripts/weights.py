@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import hashlib
 import json
 import math
 import re
@@ -139,6 +140,7 @@ def audit_weight(path: Path) -> dict:
 
     return {
         "file": str(path),
+        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
         "arch": arch,
         "modules": len(down_keys),
         "nan_inf": nan_inf,

@@ -7,6 +7,7 @@ param(
     [ValidatePattern("^[A-Za-z0-9_-]+$")][string]$Name = "anima_prodigy",
     [string]$ConfigPath = "",
     [switch]$PlanOnly,
+    [switch]$PauseForReview,
     [switch]$AllowAdditionalRun
 )
 
@@ -57,6 +58,7 @@ $pyArgs = @(
     '--alpha', [string]$Alpha,
     '--swap', [string]$Swap
 )
+if ($PauseForReview) { $pyArgs += '--pause-for-review' }
 if ($PlanOnly) { $pyArgs += '--plan-only' }
 if ($ConfigPath) { $pyArgs += @('--config', $ConfigPath) }
 if ($AllowAdditionalRun) { $pyArgs += '--allow-additional-run' }

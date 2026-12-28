@@ -133,3 +133,5 @@ Released under the [MIT License](LICENSE).
 Run `python -B tests/test_cli.py` with Pillow installed. Install PyTorch and safetensors for the optional CPU weight checks. No GPU or model downloads are needed. Migration uses one schedule for both preview and training. Preview with `--plan-only` before authorizing training. [Migration evidence guide](skills/lora-cross-model-migration/references/evidence.md) · [Style evaluation](skills/style-lora-training/SKILL.md#reference-based-evaluation).
 
 New copy installs read the repository config via a local .shared-config path. Keep the repository available and update that file after moving it. Skill-local config overrides shared values. For an independent copy, set MIGRATION_CONFIG or STYLE_LORA_CONFIG explicitly. Existing installations are unchanged.
+
+See [release notes](CHANGELOG.md) for optional migration checkpoint pauses and paired style review. Both require human visual assessment.

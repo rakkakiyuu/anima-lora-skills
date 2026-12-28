@@ -47,6 +47,7 @@ def main() -> int:
     p.add_argument("--swap", type=_bounded_int(0, 28), default=16)
     p.add_argument("--config", type=Path, default=None, help="Optional explicit config.json path")
     p.add_argument("--allow-additional-run", action="store_true", help="Override the 3-run per-task budget guard")
+    p.add_argument("--pause-for-review", action="store_true", help="Wait after intermediate saves, retaining VRAM")
     a = p.parse_args()
 
     if not re.fullmatch(r"[A-Za-z0-9_-]+", a.name):
@@ -60,6 +61,7 @@ def main() -> int:
         plan = resolve_plan(root, a.epochs, a.dim, a.alpha)
     except (ValueError, OSError) as exc:
         p.error(str(exc))
+    plan["pause_for_review"] = a.pause_for_review
     if a.plan_only:
         print(json.dumps(plan))
         return 0
@@ -113,6 +115,7 @@ def main() -> int:
         env["MIGRATION_CONFIG"] = str((SKILL_ROOT / "config.json").resolve())
     env.update(
         {
+            "MIGRATION_REVIEW_PAUSE": "1" if a.pause_for_review else "0",
             "MIGRATION_DATASET": str(root / "dataset"),
             "HF_HUB_OFFLINE": "1",
             "PYTHONIOENCODING": "utf-8",

@@ -34,7 +34,7 @@
 默认仅适用于本技能的 Anima Pure DiT + Prodigy、等额冻结、batch 1、累积 1、重复 1。先用 train.py RUN --plan-only 或 train.ps1 -Run RUN -PlanOnly。blocked 为真不训练。批准训练前报告实际组数、每组图数、总步数、检查点预算和外推范围。
 
 - 从 Dim 32、Alpha 16 起步。cosine 总计划固定 20 轮，每 4 轮保存。第 e 轮步数 = 组数 × 每组图片数 × e。组数影响总步数，不在第六组强制升秩。每组少于 12 张先核对覆盖，若有依据仍要使用，显式指定计划轮数。12 是数据复核提示线，不是质量结论。
-- 选中第 8 轮时记录为 8/20，不能把 max_train_epochs 改成 8 来复现。手动指定总轮数会改变学习率轨迹。训练器不会自动暂停、看图或杀进程。无法边训边评时先跑完再选点，不能把理论节省算成实际节省。
+- 选中第 8 轮时记录为 8/20，不能把 max_train_epochs 改成 8 来复现。手动指定总轮数会改变学习率轨迹。默认训练器不会自动暂停、看图或杀进程。无法边训边评时先跑完再选点，不能把理论节省算成实际节省。
 - 依据为一个角色每组 16 张的 5/6 组对照，Rank32 与 48 各跑 20 轮。5 组优先 32 的 16/20（1280 步）。6 组优先 32 的 8/20（768 步），与 48 的 20/20 综合同分，后者固定造型高 3 分、陌生场景低 3 分。仅四个候选完成全套复核，设备跨组不同，评分为人工估分。该证据支持取消强制升档。任何新角色都须验收，其他规模均属外推。extrapolated 仅标记组数、配额、秩和计划是否超出试验组合。
 - 单套失误先排查母图、左右、取景、标注和触发词。多组在多个检查点反复混衣，且上述原因已排除，才考虑同数据、同计划、同种子的 Dim 48 / Alpha 24 对照。后期回退时保留已合格的较早检查点。最多三次训练，重训须符合用户授权。教师不稳定立即停止。
 
@@ -73,3 +73,15 @@ python -B scripts/checkpoint_review.py RUN WEIGHT screen.json confirm.json
 | deliver | 两阶段必验项均通过，人工确认上述条件后可交付，不自动入库 |
 
 同等合格优先较小权重与较早检查点。报告权重 SHA256、Dim/Alpha、选中轮次/计划轮次、实际训练步数、分组缺陷、复核证据与未测范围。若用复核结果再选参，下一次必须换新的留出种子。
+
+## Opt-in review during training
+
+Use one trainer and one reviewer per run. Only enable this with a compatible sd-scripts save hook and separate inference capacity. The process waits indefinitely after each intermediate save, keeping optimizer state, schedule and VRAM. Do not start a second trainer in the same directory.
+
+```sh
+python -B scripts/review_pause.py RUN
+python -B scripts/checkpoint_review.py RUN WEIGHT screen.json --signal
+python -B scripts/checkpoint_review.py RUN WEIGHT screen.json confirm.json --signal
+```
+
+Use the pending file from RUN/weights. Follow the evidence rules above. Send the second command with confirmation data only when screening returned `confirm`. That result leaves the trainer waiting. A matching ticket, digest and epoch bind the answer. `review_next` continues the original schedule. `deliver` and `diagnose` exit after the intermediate save. Use `python -B scripts/review_pause.py RUN --stop` to abandon a pending run. Exit code zero alone never certifies delivery. No final alias or resumable optimizer snapshot is promised on early exit. Review the last epoch offline without --signal. This experimental hook needs a live smoke test on each trainer version.

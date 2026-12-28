@@ -74,3 +74,7 @@ description: 将 SDXL / Illustrious / Pony 人物 LoRA 迁移到 Anima：提取�
 - **Step 5**：按任务规模动态匹配训练与权重审计 (`scripts/train.py` 或 Windows `scripts/train.ps1` → `scripts/weights.py`)。
 - **Step 6**：0.8 权重对照验收与分诊迭代 (`scripts/eval_simple.py plan` → `scripts/render.py` → `scripts/eval_simple.py sheet`)，逐组核对 `compare_all.jpg`、原尺寸 `cand/*.png` 与 `ood_check.jpg`，未达标时按根因局部返工（最多 3 轮）。
 - **Step 7**：可选导出 (`scripts/export_bundle.py` dry-run → `--write`，或 `integrations/sd_studio_install.py`)。
+
+## Optional checkpoint pause
+
+After explicit training authorization, add `--pause-for-review` to train.py (PowerShell `-PauseForReview`). Preview with `--plan-only`. See references/training-parameters.md for the single-process protocol. Waiting retains GPU memory. Default runs continue without waiting.

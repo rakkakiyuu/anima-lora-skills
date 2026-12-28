@@ -96,7 +96,13 @@ if __name__ == "__main__":
     for name in ("run", "weight", "screen"):
         parser.add_argument(name, type=Path)
     parser.add_argument("confirm", type=Path, nargs="?")
+    parser.add_argument("--signal", action="store_true", help="Apply decision to the matching paused trainer")
     try:
-        print(json.dumps(decide(**vars(parser.parse_args())), indent=2))
+        args = parser.parse_args()
+        decision = decide(args.run, args.weight, args.screen, args.confirm)
+        if args.signal and decision["action"] != "confirm":
+            from review_pause import signal
+            signal(args.run, decision)
+        print(json.dumps(decision, indent=2))
     except (OSError, KeyError, TypeError, ValueError, AttributeError) as exc:
         parser.error(str(exc))
