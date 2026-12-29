@@ -121,7 +121,7 @@ Released under the [MIT License](LICENSE).
 ## Release 1.2
 
 - Character migration requires a documented outfit target per group. Use the [checkpoint decision guide](skills/lora-cross-model-migration/references/training-parameters.md). Preview with `--plan-only`. An intermediate checkpoint and a shortened cosine run follow different schedules.
-- Style training uses [architecture-specific presets](skills/style-lora-training/references/recipes.md). Preview before using `--execute`. Bring your own prompts, held-out references and inference checkpoint for visual evaluation.
+- Start with the [offline style curation guide](skills/style-lora-training/references/curation.md). Scope confirmation and a new reviewed freeze are required before execution. Legacy plans remain previewable. Style training uses [architecture-specific presets](skills/style-lora-training/references/recipes.md). Preview before using `--execute`. Bring your own prompts, held-out references and inference checkpoint for visual evaluation.
 - Keep local configuration, personal training inputs, evaluation records and generated outputs outside the source tree.
 
 ## Validation standard v1.0
@@ -130,7 +130,7 @@ Released under the [MIT License](LICENSE).
 
 ## Offline review and compatibility
 
-Run `python -B tests/test_cli.py` with Pillow installed. Install PyTorch and safetensors for the optional CPU weight checks. No GPU or model downloads are needed. Migration uses one schedule for both preview and training. Preview with `--plan-only` before authorizing training. [Migration evidence guide](skills/lora-cross-model-migration/references/evidence.md) · [Style evaluation](skills/style-lora-training/SKILL.md#reference-based-evaluation).
+Run `python -B tests/test_cli.py` with Pillow and NumPy installed. Install PyTorch and safetensors for the optional CPU weight checks. No GPU or model downloads are needed. Migration uses one schedule for both preview and training. Preview with `--plan-only` before authorizing training. [Migration evidence guide](skills/lora-cross-model-migration/references/evidence.md) · [Style evaluation](skills/style-lora-training/SKILL.md#reference-based-evaluation).
 
 New copy installs read the repository config via a local .shared-config path. Keep the repository available and update that file after moving it. Skill-local config overrides shared values. For an independent copy, set MIGRATION_CONFIG or STYLE_LORA_CONFIG explicitly. Existing installations are unchanged.
 

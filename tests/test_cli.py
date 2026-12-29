@@ -248,6 +248,124 @@ class Contracts(unittest.TestCase):
         (self.d/"review-request.json").write_text(json.dumps(dict(req,ticket="next")))
         self.assertIn("waiting",self.cli(*cmd))
 
+    def test_style_selection(self):
+        raw, audit, dst = [self.d/n for n in ("raw", "audit", "chosen")]
+        raw.mkdir()
+        for i in range(8):
+            im = Image.new("RGB", (320, 240), (200, 60, i) if i < 4 else (240, 240, 240))
+            for x in range(20+i*7, 280, 60):
+                im.paste((i, 10, 0), (x, 20, x+8, 220))
+            im.save(raw / f"202{i}-03-12_work.png")
+        (raw/"2026-03-12_work.txt").write_text("sketch, watermark, comic")
+        (raw/"bad.png").write_bytes(b"bad")
+        cli = S/"curate.py"
+        self.cli(cli, "scan", raw, audit)
+        report = json.loads((audit/"inventory.json").read_text())
+        self.assertEqual(len(report["errors"]), 1)
+        self.assertTrue(report["changes"])
+        self.assertIn("watermark",report["items"][6]["flags"])
+        cmd = [cli,"select",audit,dst]
+        self.cli(*cmd, fails=True)
+        cmd += ["--confirmed-range","2026-01-01","2027-12-31"]
+        self.cli(*cmd, fails=True)
+        import csv
+        f = audit/"review.csv"
+        with f.open(encoding="utf-8-sig") as stream:
+            rows = list(csv.DictReader(stream))
+        for r in rows:
+            r.update(action="exclude",reason="other period")
+        rows[6].update(action="crop",boxes="[[0,0,140,200],[160,0,320,200]]",reason="clean panels")
+        rows[7].update(action="holdout",reason="independent")
+        def save():
+            with f.open("w",newline="") as stream:
+                writer=csv.DictWriter(stream,fieldnames=list(rows[0]))
+                writer.writeheader()
+                writer.writerows(rows)
+        save()
+        self.cli(*cmd)
+        self.assertEqual(len(list((dst/"train").glob("*.png"))),2)
+        self.assertFalse(list((dst/"train").glob("*.txt")))
+        self.assertEqual(len(list((dst/"holdout").glob("*.png"))),1)
+        rows[0].update(action="keep")
+        save()
+        self.cli(cli,"select",audit,self.d/"out2","--confirmed-range","2026-01-01","2027-12-31",fails=True)
+        (raw/"2026-03-12_work.png").write_bytes(b"changed")
+        self.cli(cli,"select",audit,self.d/"out3","--confirmed-all",fails=True)
+
+
+    def test_style_scope_freeze(self):
+        import csv
+        raw, audit, chosen, run = [self.d/n for n in ("raw", "audit", "chosen", "run")]
+        raw.mkdir()
+        for i in range(17):
+            Image.new("RGB",(64,64),(i,10,10)).save(raw/f"{i:02}.png")
+            (raw/f"{i:02}.txt").write_text("sample")
+        cmd = [S/"freeze_dataset.py",chosen/"train","--out",run,"--arch","anima","--no-shuffle"]
+        self.cli(cmd[0],raw,*cmd[2:],fails=True)
+        self.cli(S/"curate.py","scan",raw,audit)
+        f=audit/"review.csv"
+        with f.open(encoding="utf-8-sig") as stream:
+            rows=list(csv.DictReader(stream))
+        for row in rows:
+            row.update(action="keep",reason="synthetic",distinct="yes")
+        rows[0]["action"]="holdout"
+        with f.open("w",newline="") as stream:
+            writer=csv.DictWriter(stream,fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
+        self.cli(S/"curate.py","select",audit,chosen,"--confirmed-all")
+        self.cli(*cmd)
+        self.cli(S/"selection.py",run)
+        next((chosen/"train").glob("*.txt")).write_text("changed")
+        self.cli(S/"selection.py",run,fails=True)
+        next((chosen/"train").glob("*.png")).write_bytes(b"changed")
+        self.cli(*cmd,fails=True)
+
+
+    def test_style_mask_and_metadata(self):
+        import csv
+        raw=self.d/"source"
+        raw.mkdir()
+        for i in range(3):
+            im=Image.new("RGB",(180,180),"white")
+            for x in range(0,180,10):
+                im.paste((20*i,20,20),(x,0,x+6,82))
+                im.paste((20*i,20,20),(x,100,x+6,180))
+            im.save(raw/f"{i}.png")
+        metadata=self.d/"work.json"
+        metadata.write_text(json.dumps({str(i)+".png":dict(work=str(i//2),date="2019-01-01") for i in range(3)}))
+        cli=S/"curate.py"
+        audit=self.d/"audit"
+        self.cli(cli,"scan",raw,audit,"--metadata",metadata)
+        data=json.loads((audit/"inventory.json").read_text())
+        self.assertIsNone(data["text_model_sha256"])
+        self.assertGreaterEqual(len(data["items"][0]["panels"]),2)
+        f=audit/"review.csv"
+        with f.open(encoding="utf-8-sig") as stream:
+            rows=list(csv.DictReader(stream))
+        for row in rows:
+            row.update(action="holdout",reason="test",distinct="yes")
+        rows[0].update(action="mask",boxes="[[2,2,20,20]]")
+        def save():
+            with f.open("w",newline="") as stream:
+                writer=csv.DictWriter(stream,fieldnames=list(rows[0]))
+                writer.writeheader()
+                writer.writerows(rows)
+        dst=self.d/"data"
+        save()
+        self.assertIn("representative",self.cli(cli,"select",audit,dst,"--confirmed-all",fails=True))
+        rows[1].update(action="exclude")
+        save()
+        self.cli(cli,"select",audit,dst,"--confirmed-all")
+        with Image.open(next((dst/"train").glob("*.png"))) as im:
+            self.assertEqual(im.getpixel((4,4))[3],0)
+            self.assertEqual(im.getpixel((40,40))[3],255)
+        (raw/"0.txt").write_text("watermark, unfinished")
+        report=self.d/"report.json"
+        self.cli(S/"audit_dataset.py",raw,"--out",report)
+        self.assertEqual(json.loads(report.read_text())["contamination"]["watermark"]["count"],1)
+
+
     def test_style_gate(self):
         weight=self.d/"model.safetensors"
         weight.write_bytes(b"model")

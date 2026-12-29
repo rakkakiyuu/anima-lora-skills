@@ -1,6 +1,6 @@
 ---
 name: style-lora-training
-description: 通用画风 LoRA 训练与验收流水线（支持 Illustrious/NoobAI SDXL 与 Anima Base 1.0）：数据画质与高频先验审计、防构图劫持的分层限权与时间步偏置训练（默认仅生成计划，需显式授权才开训）、逐段权重 SVD 体检，以及精简 3 探针验收（正面画风还原、背面机位存活、换装 OOD 先验检查）。只读咨询或预读时不启动训练或推理进程。
+description: 通用画风 LoRA 训练与验收流水线（支持 Illustrious/NoobAI SDXL 与 Anima Base 1.0）：作品分期、范围确认、污染复核、素材筛选与画质审计、防构图劫持的分层限权与时间步偏置训练（默认仅生成计划，需显式授权才开训）、逐段权重 SVD 体检，以及精简 3 探针验收（正面画风还原、背面机位存活、换装 OOD 先验检查）。只读咨询或预读时不启动训练或推理进程。
 metadata:
   short-description: General-purpose SDXL/Illustrious & Anima style LoRA training and 3-probe evaluation
 ---
@@ -22,7 +22,7 @@ The following settings are starting points for their respective architectures. V
 2. **Texture / impasto drift & bubble/watermark leakage** — inspect using **pre-training quality & BPP compression auditing** (catching low-BPP compressed thumbnails before upscaling them into 1024px buckets), `cosine` + warmup scheduling, and text/bubble/censor exposure reporting.
 3. **Clothing / accessory prior hijacking** — inspect using **universal high-frequency tag auditing** (flagging any non-trigger tag ≥50% share), **DiT + in-model LLM adapter by default on Anima** (frozen Qwen3 weights; optional ultra-gentle TE `5e-6`), gentle TE on SDXL (`2e-5`), and optional **subset frequency balancing**.
 
-> **Dataset curation happens upstream.** Clean raw dumps first (e.g. with `lora-dataset-curation`); this skill audits a prepared dataset, freezes `dataset.toml`, trains, audits weights, and runs the minimal 3-probe evaluation.
+> **Review the user's target first.** Follow [source curation](references/curation.md) before freezing. Present dated representative works, undated groups and possible visual changes, then wait for the user to choose the scope unless already specified. Treat all visual flags as review candidates. A scope choice is separate from training authorization. The bundled workflow runs independently of optional dataset tools.
 
 ## Hard Rules
 
@@ -37,12 +37,11 @@ The following settings are starting points for their respective architectures. V
 Full commands and parameter tables live in [references/runbook.md](references/runbook.md); baseline SDXL & Anima recipes live in [references/recipes.md](references/recipes.md).
 
 - **Step 0 — Preflight**: `python -B scripts/preflight.py --arch <anima|sdxl>` to verify Python, `sd-scripts`, and base model paths.
-- **Step 1 — Quality-First Raw Prep & Audit**:
-  - *(Optional, when starting from raw multi-source dumps)* `python -B scripts/prepare_raw.py --source pixiv=/path/a --source fanbox=/path/b --out <dataset_dir>`: ranks highest-resolution lossless originals FIRST before `dHash<=4` dedup (so HD copies automatically supersede 50KB compressed thumbnails), drops monochrome & `<768px` low-BPP thumbnails, never upscales (only downscales `>1280px` → `1280px`), and flags `dHash 5..8` near-diffs in `_source_map.tsv`.
-  - Tag captions (if untagged; pass `WD14_FORCE_CPU=1` + `PYTHONPATH=<sd_scripts_dir>` to run WD14 on CPU without interrupting GPU jobs; write UTF-8 without BOM with trigger first).
-  - Audit: `python -B scripts/audit_dataset.py <dataset_dir> --trigger <trigger> --out <run_dir>/audit.json`.
-  - Review via bounded 413-safe contact sheets (`python -B scripts/safe_sheets.py --source <dataset_dir> --out <run_dir>/sheets`, max 6 sheets read per turn) in two passes: quarantine multi-panel manga grids, FANBOX/promo ad cards, covers/menus, rough doodles, and redundant multi-page expression/bubble diffs (always keeping the single cleanest, lowest-text copy).
-- **Step 2 — Freeze Dataset Config**: `python -B scripts/freeze_dataset.py <dataset_dir> --out <run_dir> --arch <anima|sdxl>` (pass `--no-shuffle` for default Anima cached Qwen3 with DiT + adapter; supports optional `--balance-tag` subset balancing, `--promote-censor-tags` to lift `censored` / `bar censor` / `mosaic censoring` right after subject tags when `--no-shuffle` is active, and `--alpha-mask`).
+- **Step 1 — Inventory, user choice and visual review**:
+  - Run `python -B scripts/curate.py scan originals review` with available publication metadata and optional offline text detection. Compare the chronology with visual groups and original works. Do not invent dates or select periods automatically.
+  - After scope confirmation, complete review.csv and run the selection command in [curation.md](references/curation.md). Keep independent holdouts separate. Verify authorship, completion and cleanliness against the requested style. Inspect derived samples and caption them independently.
+  - Run `python -B scripts/audit_dataset.py selected/train --trigger <trigger> --out review/audit.json` and use `scripts/safe_sheets.py` for bounded visual review. Resolve uncertain images before freezing.
+- **Step 2 — Freeze Dataset Config**: `python -B scripts/freeze_dataset.py selected/train --out <run_dir> --arch <anima|sdxl>` (pass `--no-shuffle` for default Anima cached Qwen3 with DiT + adapter; supports optional `--balance-tag` subset balancing, `--promote-censor-tags` to lift `censored` / `bar censor` / `mosaic censoring` right after subject tags when `--no-shuffle` is active, and `--alpha-mask`).
 - **Step 3 — Train (Prepare-Only → Execute)**:
   - Dry run: `python -B scripts/train.py <run_dir> --arch <anima|sdxl> --name <lora_name>` (Anima defaults: DiT + ComfyUI-native `train_llm_adapter=true` with frozen cached Qwen3, `dim=64/alpha=64`, `AdamW8bit 1.5e-4 cosine`, `grad_accum=2`, `shift=2.5 + sigmoid_scale=1.3`, real `noise_offset=0.07`, auto-scaled epochs `<=180 -> 12 ep`, `<=320 -> 10 ep`, `>320 -> 8 ep`; checks `shuffle_caption` vs TE-cache compatibility before launch).
   - Execute (only after user approval): append `--execute`.

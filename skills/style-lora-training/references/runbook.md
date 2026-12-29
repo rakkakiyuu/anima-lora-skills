@@ -16,33 +16,25 @@ Confirms `sd-scripts`, Python runtime, base checkpoints/VAE/text encoder, and (i
 
 ---
 
-## Step 1 — Quality-First Raw Prep, Audit & Safe-Sheet Review
+## Step 1 — Scope, review and curation
 
-If starting from multi-source raw downloads (e.g. Pixiv + FANBOX/X), merge and screen quality-first so HD originals supersede compressed thumbnails:
-
-```bash
-# Dry run statistics first
-python -B scripts/prepare_raw.py --source pixiv=/path/to/pixiv --source local=/path/to/local --out ./dataset_hd --dry-run
-
-# Materialize HD colored PNGs (never upscales; downscales >1280px to 1280px; writes _source_map.tsv)
-python -B scripts/prepare_raw.py --source pixiv=/path/to/pixiv --source local=/path/to/local --out ./dataset_hd
-```
+Follow [the curation protocol](curation.md). Scan originals, present possible periods and appearance groups, obtain the user’s selection and complete the review. Inspect derived files and caption them before proceeding. Do not use a color filter to discard the target medium.
 
 After WD14 tagging (use `WD14_FORCE_CPU=1` and `PYTHONPATH=<sd_scripts_dir>` to run on CPU without touching an active GPU job, and prepend your trigger without UTF-8 BOM), run the audit and build bounded 413-safe contact sheets:
 
 ```bash
-python -B scripts/audit_dataset.py ./dataset_hd \
+python -B scripts/audit_dataset.py selected/train \
   --trigger my_style \
   --out ./work/my_style_run1/audit.json
 
 python -B scripts/safe_sheets.py \
-  --source ./dataset_hd \
+  --source selected/train \
   --out ./work/my_style_run1/sheets
 ```
 
 Two-pass visual review (read at most 6 bounded JPEG sheets per turn):
-- Quarantine multi-panel manga grids, FANBOX/promo ad cards, covers/menus, rough doodles, and redundant multi-page expression/bubble diffs (always keep the single cleanest, lowest-text representative per artwork).
-- Re-run `audit_dataset.py` after quarantine to confirm resolution, BPP, and tag distribution.
+- Verify target medium, completion, visual consistency, panels, marks and derivative groups against the original works. If anything is unresolved, revisit the review and select into a new folder.
+- Re-run `audit_dataset.py` to confirm resolution, BPP and tag distribution. Do not train while contamination or origin is unresolved.
 
 ---
 
@@ -51,7 +43,7 @@ Two-pass visual review (read at most 6 bounded JPEG sheets per turn):
 Standard single-subset freeze (auto-selects `768` or `1024` from native median short side; pass `--no-shuffle` for default Anima cached Qwen3 with DiT + adapter):
 
 ```bash
-python -B scripts/freeze_dataset.py /path/to/curated_dataset \
+python -B scripts/freeze_dataset.py selected/train \
   --out ./work/my_style_run1 \
   --arch anima --no-shuffle
 ```
@@ -59,7 +51,7 @@ python -B scripts/freeze_dataset.py /path/to/curated_dataset \
 Optional quality filter (e.g. build a lossless-only run without modifying your source folder, using hardlinks/copies):
 
 ```bash
-python -B scripts/freeze_dataset.py /path/to/curated_dataset \
+python -B scripts/freeze_dataset.py selected/train \
   --out ./work/my_style_run1 \
   --arch anima \
   --min-short-side 768 \
@@ -69,10 +61,10 @@ python -B scripts/freeze_dataset.py /path/to/curated_dataset \
 Optional generic prior balancing (splits any over-represented tag into `major` + `minor` subsets with balanced `num_repeats`, e.g. capping a motif to ≤35% effective training share):
 
 ```bash
-python -B scripts/freeze_dataset.py /path/to/curated_dataset \
+python -B scripts/freeze_dataset.py selected/train \
   --out ./work/my_style_run1 \
   --arch anima \
-  --balance-tag "school swimsuit" \
+  --balance-tag "frequent motif" \
   --max-share 0.35
 ```
 
@@ -82,7 +74,7 @@ Pass `--alpha-mask` only when your dataset carries verified RGBA loss masks.
 
 ## Step 3 — Train (Prepare-Only → Approved Execute)
 
-Always inspect the prepare-only plan first (writes `run_meta.json`, launches nothing):
+Check the reviewed lock with `python -B scripts/selection.py ./work/my_style_run1`. Always inspect the prepare-only plan first (writes `run_meta.json`, launches nothing):
 
 ```bash
 # Anima (default: dit_only + in-model adapter + --style-focus + cosine + shift 2.5)

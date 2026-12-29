@@ -29,7 +29,7 @@ CENSOR_PROMOTE_ORDER = ("censored", "bar censor", "mosaic censoring")
 def _link_or_copy(src: Path, dst: Path) -> None:
     dst.parent.mkdir(parents=True, exist_ok=True)
     if dst.exists():
-        dst.unlink()
+        raise FileExistsError(dst)
     try:
         os.link(src, dst)
     except OSError:
@@ -39,7 +39,7 @@ def _link_or_copy(src: Path, dst: Path) -> None:
 def _write_caption(src: Path, dst: Path, *, promote_censor: bool) -> None:
     dst.parent.mkdir(parents=True, exist_ok=True)
     if dst.exists():
-        dst.unlink()
+        raise FileExistsError(dst)
     if not promote_censor:
         _link_or_copy(src, dst)
         return
@@ -84,6 +84,13 @@ def main() -> int:
         print(f"Dataset not found: {src_dir}", file=sys.stderr)
         return 2
 
+    sys.path.insert(0,str(Path(__file__).resolve().parent))
+    from selection import check_selection, snapshot
+    selection_hash = check_selection(src_dir,args.alpha_mask)
+    if out_dir.is_relative_to(src_dir.parent) or src_dir.parent.is_relative_to(out_dir):
+        raise ValueError("Use a separate run directory")
+    if any((out_dir/name).exists() for name in ("subset_all","subset_major","subset_minor","subset_filtered","dataset.toml","selection-lock.json")):
+        raise ValueError("Use a new run directory for each freeze")
     imgs = sorted(p for p in src_dir.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_EXTS)
     if not imgs:
         print(f"No images found in {src_dir}", file=sys.stderr)
@@ -132,8 +139,6 @@ def main() -> int:
         minor = [x for x in kept if bt not in x[3]]
         if not major or not minor:
             sub_dir = out_dir / "subset_all"
-            if sub_dir.exists():
-                shutil.rmtree(sub_dir)
             for imf, _, _, _ in kept:
                 _link_or_copy(imf, sub_dir / imf.name)
                 _write_caption(imf.with_suffix(".txt"), sub_dir / imf.with_suffix(".txt").name, promote_censor=args.promote_censor_tags)
@@ -145,16 +150,12 @@ def main() -> int:
             minor_rep = max(1, min(4, int(math.ceil(needed_minor_eff / len(minor)))))
             for role, group, rep in (("major", major, 1), ("minor", minor, minor_rep)):
                 sub_dir = out_dir / f"subset_{role}"
-                if sub_dir.exists():
-                    shutil.rmtree(sub_dir)
                 for imf, _, _, _ in group:
                     _link_or_copy(imf, sub_dir / imf.name)
                     _write_caption(imf.with_suffix(".txt"), sub_dir / imf.with_suffix(".txt").name, promote_censor=args.promote_censor_tags)
                 subsets.append({"image_dir": sub_dir, "num_repeats": rep, "images": len(group), "role": role})
     else:
         sub_dir = out_dir / "subset_filtered"
-        if sub_dir.exists():
-            shutil.rmtree(sub_dir)
         for imf, _, _, _ in kept:
             _link_or_copy(imf, sub_dir / imf.name)
             _write_caption(imf.with_suffix(".txt"), sub_dir / imf.with_suffix(".txt").name, promote_censor=args.promote_censor_tags)
@@ -168,7 +169,7 @@ def main() -> int:
     for s in subsets:
         idir = str(s["image_dir"]).replace("\\", "/")
         subset_blocks.append(
-            f'[[datasets.subsets]]\nimage_dir = "{idir}"\nnum_repeats = {s["num_repeats"]}{alpha_line}'
+            f'[[datasets.subsets]]\nimage_dir = {json.dumps(idir, ensure_ascii=False)}\nnum_repeats = {s["num_repeats"]}{alpha_line}'
         )
 
     toml_text = (
@@ -193,6 +194,7 @@ def main() -> int:
 
     eff_images = sum(s["images"] * s["num_repeats"] for s in subsets)
     meta = {
+        "selection_sha256": selection_hash,
         "source_dataset": str(src_dir),
         "arch": args.arch,
         "resolution": reso,
@@ -210,6 +212,7 @@ def main() -> int:
     }
     (out_dir / "dataset_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
 
+    (out_dir/"selection-lock.json").write_text(json.dumps(snapshot(out_dir,meta)),encoding="utf8")
     print(f"Frozen dataset.toml -> {toml_path}")
     print(f"  arch={args.arch} | reso={reso} (step {bucket_step}) | kept={len(kept)} skipped={skipped} | eff_imgs/ep={eff_images}")
     for s in subsets:

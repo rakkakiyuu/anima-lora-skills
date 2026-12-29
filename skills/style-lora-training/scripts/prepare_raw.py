@@ -53,7 +53,7 @@ def main() -> int:
     ap.add_argument("--min-short", type=int, default=768, help="Minimum short side for HD keep (default 768)")
     ap.add_argument("--max-short", type=int, default=1280, help="Downscale short side above this (default 1280, never upscales)")
     ap.add_argument("--thumb-bpp", type=float, default=1.20, help="BPP threshold below which <min-short images are flagged as compressed thumbnails")
-    ap.add_argument("--min-color-share", type=float, default=0.10, help="Drop monochrome/uncolored below this chroma share (0 to disable)")
+    ap.add_argument("--min-color-share", type=float, default=0, help="Optional: drop monochrome/uncolored below this chroma share (0 to disable)")
     ap.add_argument("--dupe-dist", type=int, default=4, help="64-bit dHash Hamming distance for exact/near-exact dedup (default 4)")
     ap.add_argument("--diff-dist", type=int, default=8, help="64-bit dHash Hamming distance to flag variant/diff clusters (default 8)")
     ap.add_argument("--dry-run", action="store_true", help="Scan and print statistics without writing images")

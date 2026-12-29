@@ -23,7 +23,9 @@ CONTAMINATION_TAGS = (
     "speech bubble", "thought bubble", "comic", "4koma", "sound effects",
     "japanese text", "english text", "text focus", "cover page", "doujin cover",
     "multiple views", "split screen", "censored", "bar censor", "mosaic censoring",
-    "monochrome", "greyscale", "sketch", "lineart",
+    "monochrome", "greyscale", "sketch", "lineart", "unfinished", "wip",
+    "watermark", "sample watermark", "signature", "username", "artist name",
+    "subtitle", "subtitles", "chinese text", "text", "collaboration", "multiple artists",
 )
 
 
@@ -97,7 +99,7 @@ def main() -> int:
             if args.trigger and parts[0].lower() != args.trigger.lower():
                 trigger_mismatch += 1
         lower_parts = [p.lower() for p in parts]
-        tset = set(lower_parts)
+        tset = set(lower_parts) | {t.replace("_", " ") for t in lower_parts}
         for t in tset:
             tag_counts[t] += 1
         if "censored" in tset:
@@ -133,18 +135,14 @@ def main() -> int:
             f"{len(low_bpp_thumbs)}/{n} ({100*thumb_share:.1f}%) images are low-BPP (<{args.thumb_bpp}) & <{args.thumb_short}px "
             f"(compressed thumbnail risk: fine lineart may drift painterly at 1024px; consider 768px or filtering)."
         )
-    # Note: WD14 convnext-tagger-v2 has no bare "text" tag; track real bubble/comic/SFX/text tags
-    text_like_share = max(
-        tag_counts["speech bubble"] / n,
-        tag_counts["sound effects"] / n,
-        (tag_counts["japanese text"] + tag_counts["english text"] + tag_counts["text focus"]) / n,
-    )
-    if text_like_share >= 0.12 or tag_counts["comic"] / n >= 0.05:
-        warnings.append(
-            f"Text/comic layout risk (speech bubble={100*tag_counts['speech bubble']/n:.1f}%, "
-            f"comic={100*tag_counts['comic']/n:.1f}%, sound effects={100*tag_counts['sound effects']/n:.1f}%): "
-            f"inspect contact sheets to drop multi-panel pages, promo cards, and heavy-bubble diffs."
-        )
+    visible_tags = ("text", "japanese text", "english text", "chinese text", "text focus",
+                    "watermark", "sample watermark", "speech bubble", "thought bubble",
+                    "subtitle", "subtitles", "sound effects", "signature", "username",
+                    "artist name", "comic", "4koma")
+    counts = [f"{t}={tag_counts[t]}/{n}" for t in visible_tags if tag_counts[t]]
+    if counts:
+        warnings.append("Visual review required for caption hints: " + ", ".join(counts)
+                        + ". Inspect originals for missed or false tags before selection.")
     if tag_counts["from behind"] / n < 0.05:
         warnings.append(
             f"Low 'from behind' share ({tag_counts['from behind']}/{n}, {100*tag_counts['from behind']/n:.1f}%): "

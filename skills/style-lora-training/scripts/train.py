@@ -321,6 +321,9 @@ def main() -> int:
     if not (run_dir / "dataset.toml").is_file():
         raise FileNotFoundError(f"Missing dataset.toml in {run_dir}. Run freeze_dataset.py first.")
 
+    if args.execute:
+        from selection import verify
+        verify(run_dir,args.arch)
     cfg = load_config(args.config)
     weights_dir = run_dir / "weights"
     logs_dir = run_dir / "logs"
