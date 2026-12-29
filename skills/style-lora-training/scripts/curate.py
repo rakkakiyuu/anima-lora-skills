@@ -2,6 +2,7 @@
 import argparse
 import csv
 import html
+import hashlib
 import json
 import re
 from datetime import date
@@ -12,10 +13,11 @@ from PIL import Image, ImageOps, ImageDraw
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from selection import sha as digest
+from caption_review import TAGS, template
 from visual_triage import Detector, analyze, measure
 
 EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".jfif", ".jpe"}
-RISKS = {"watermark","sample watermark","signature","username","artist name",
+RISKS = TAGS | {"watermark","sample watermark","signature","username","artist name",
          "text","english text","japanese text","chinese text","subtitle","subtitles",
          "speech bubble","sound effects","comic","4koma","multiple views","cover page",
          "lineart","sketch","unfinished","wip","work in progress","monochrome","greyscale",
@@ -86,7 +88,7 @@ def scan(args):
             flags.append("compressed")
         cap = path.with_suffix(".txt")
         check(not cap.is_symlink(), "caption link not supported")
-        items.append(dict(path=rel, sha256=digest(path), caption_sha256=digest(cap) if cap.is_file() else None,
+        items.append(dict(pixel_hash=hashlib.sha256(img.tobytes()).hexdigest(), path=rel, sha256=digest(path), caption_sha256=digest(cap) if cap.is_file() else None,
                           date=when,work=work,creator=meta.get(rel,{}).get("creator",""),
                           flags=flags+tags, size=list(img.size), pixels=img.width*img.height,
                           text_boxes=boxes, panels=panels, dhash=fp, features=features))
@@ -126,7 +128,7 @@ def families(items):
 
     works,hashes = {},{}
     for i,r in enumerate(items):
-        for index,key in ((works,r["work"]),(hashes,r["sha256"])):
+        for index,key in ((works,r["work"]),(hashes,(tuple(r["size"]),r["pixel_hash"]))):
             if key in index:
                 parent[find(i)] = find(index[key])
                 if index is hashes:
@@ -218,7 +220,7 @@ def select(args):
             check(all((prev["action"]=="holdout")==hold and prev.get("distinct")=="yes"
                       and r.get("distinct")=="yes" and other["sha256"]!=item["sha256"]
                       for prev,other in related),
-                  "one representative per work unless distinct pages share the same split")
+                  "one representative per work unless distinct variants share the same split")
         families_seen.add(item["family"])
         if hold:
             held.add(item["family"])
@@ -236,6 +238,7 @@ def select(args):
     for role in ("train","holdout"):
         (out/role).mkdir(parents=True,exist_ok=False)
     records=[]
+    exported=set()
     for r,src,boxes,item,i in picked:
         action=r["action"]
         with Image.open(src) as im:
@@ -248,7 +251,11 @@ def select(args):
             for j,box in enumerate(boxes if action=="crop" else [None]):
                 role="holdout" if action=="holdout" else "train"
                 target=out/role/f"{i:06d}_{j:02d}.png"
-                (im.crop(box) if box else im).save(target)
+                sample = im.crop(box) if box else im
+                pixels = (sample.size, hashlib.sha256(sample.convert("RGB").tobytes()).digest())
+                check(pixels not in exported, f"duplicate output pixels at #{i}")
+                exported.add(pixels)
+                sample.save(target)
                 cap=src.with_suffix(".txt")
                 if action=="keep" and item["caption_sha256"]:
                     check(cap.resolve().is_relative_to(root) and digest(cap)==item["caption_sha256"],"caption changed")
@@ -256,6 +263,7 @@ def select(args):
                 records.append(dict(file=target.relative_to(out).as_posix(), sha256=digest(target),
                                     source_sha256=item["sha256"], date=item["date"], family=item["family"],
                                     work=item["work"], action=action, boxes=[box] if box else boxes, reason=r["reason"]))
+    template(out,records)
     write(out/"selection.json",dict(scope=args.confirmed_range or "all", inventory=digest(audit/"inventory.json"),
                                    review=digest(audit/"review.csv"),files=records))
     print("Selected",len(records),"images. Inspect derived images and caption them independently before freeze.")

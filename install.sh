@@ -24,6 +24,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+[[ "$MODE" == link || "$MODE" == copy ]] || { echo "Invalid mode" >&2; exit 2; }
+CODEX_ROOT="${CODEX_HOME:-$HOME/.codex}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SKILLS_ROOT="$REPO_ROOT/skills"
 SKILLS=("style-lora-training" "lora-cross-model-migration")
@@ -47,7 +49,10 @@ install_into() {
         echo "[skip]   $label/$skill already exists ($dst). Re-run with --force to replace."
         continue
       fi
-      rm -rf "$dst"
+      local backup="$dst.backup-$(date +%s)-$$"
+      [[ ! -e "$backup" && ! -L "$backup" ]] || exit 1
+      mv "$dst" "$backup"
+      echo "[backup] $backup"
     fi
     if [[ "$MODE" == "link" ]]; then
       ln -s "$src" "$dst"
@@ -55,7 +60,9 @@ install_into() {
     else
       cp -R "$src" "$dst"
       if [[ -f "$ROOT_CFG" ]]; then
-        printf '%s\n' "$ROOT_CFG" > "$dst/.shared-config"
+        local pointer="$ROOT_CFG"
+        if command -v cygpath >/dev/null; then pointer="$(cygpath -m "$ROOT_CFG")"; fi
+        printf '%s\n' "$pointer" > "$dst/.shared-config"
       fi
       echo "[copied] $label/$skill -> $dst"
     fi
@@ -64,11 +71,11 @@ install_into() {
 
 case "$TARGET" in
   antigravity) install_into "antigravity" "$HOME/.gemini/config/skills" ;;
-  codex)       install_into "codex"       "$HOME/.codex/skills" ;;
+  codex)       install_into "codex"       "$CODEX_ROOT/skills" ;;
   claude)      install_into "claude"      "$HOME/.claude/skills" ;;
   all)
     install_into "antigravity" "$HOME/.gemini/config/skills"
-    [[ -d "$HOME/.codex" ]]  && install_into "codex"  "$HOME/.codex/skills"  || true
+    [[ -d "$CODEX_ROOT" ]]  && install_into "codex"  "$CODEX_ROOT/skills"  || true
     [[ -d "$HOME/.claude" ]] && install_into "claude" "$HOME/.claude/skills" || true
     ;;
   *) echo "Invalid --target: $TARGET" >&2; exit 2 ;;

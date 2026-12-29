@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import subprocess
 import sys
 from pathlib import Path
 
@@ -12,10 +13,29 @@ if _SCRIPT_DIR not in sys.path:
 from config import get_path, load_config, resolve_model
 
 
+def check_modules(executable, modules, paths=()):
+    probe = """
+import importlib.util, sys
+sys.path[:0] = sys.argv[2:]
+missing = [name for name in sys.argv[1].split(",") if importlib.util.find_spec(name) is None]
+if missing:
+    sys.exit("missing modules: " + ", ".join(missing))
+"""
+    result = subprocess.run(
+        [str(executable), "-B", "-c", probe, ",".join(modules), *[str(p) for p in paths if p]],
+        capture_output=True, text=True, timeout=45,
+    )
+    if result.returncode:
+        raise RuntimeError(f"{executable}: {result.stderr.strip() or result.returncode}")
+    print(f"{executable}: located {', '.join(modules)}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Verify paths and models for SDXL/Illustrious or Anima style LoRA training.")
     ap.add_argument("--arch", choices=("anima", "sdxl", "both"), default="both")
     ap.add_argument("--config", type=Path, default=None)
+    ap.add_argument("--optimizer", choices=("adamw8bit", "prodigy"), default="adamw8bit",
+                    help="Anima optimizer (SDXL always uses AdamW8bit)")
     args = ap.parse_args()
 
     cfg = load_config(args.config)
@@ -54,6 +74,18 @@ def main() -> int:
         if models_dir:
             check("sdxl_checkpoint", resolve_model(models_dir, "checkpoints", cfg["sdxl_checkpoint"]))
 
+    for arch in (("anima", "sdxl") if args.arch == "both" else (args.arch,)):
+        runtime = get_path(cfg, "python_" + arch, required=False)
+        if runtime and runtime.is_file():
+            optimizer = "prodigyopt" if arch == "anima" and args.optimizer == "prodigy" else "bitsandbytes"
+            extra = get_path(cfg, "extra_site_dir", required=False) if arch == "anima" else None
+            try:
+                check_modules(runtime, ["torch", "accelerate", "diffusers", "transformers",
+                                        "safetensors", optimizer], (extra, sd_scripts))
+            except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+                print(exc, file=sys.stderr)
+                errors.append(str(exc))
+
     for label, pstr, ok in checks:
         mark = "OK  " if ok else "MISS"
         print(f"  [{mark}] {label:24s} {pstr}")
@@ -61,7 +93,7 @@ def main() -> int:
     if errors:
         print(f"\npreflight FAILED ({len(errors)} missing)", file=sys.stderr)
         return 1
-    print("\npreflight OK")
+    print("\npreflight OK (paths and module discovery only)")
     return 0
 
 

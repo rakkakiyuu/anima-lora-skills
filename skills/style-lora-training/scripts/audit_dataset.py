@@ -98,11 +98,11 @@ def main() -> int:
             first_tags[parts[0]] += 1
             if args.trigger and parts[0].lower() != args.trigger.lower():
                 trigger_mismatch += 1
-        lower_parts = [p.lower() for p in parts]
-        tset = set(lower_parts) | {t.replace("_", " ") for t in lower_parts}
+        lower_parts = [p.lower().replace("_", " ") for p in parts]
+        tset = set(lower_parts)
         for t in tset:
             tag_counts[t] += 1
-        if "censored" in tset:
+        if tset & {"censored", "bar censor", "mosaic censoring"}:
             if "bar censor" not in tset and "mosaic censoring" not in tset:
                 censor_generic_only += 1
             for ct in ("censored", "bar censor", "mosaic censoring"):
@@ -156,7 +156,7 @@ def main() -> int:
     if censor_generic_only:
         warnings.append(
             f"{censor_generic_only} censored caption(s) lack explicit 'bar censor' or 'mosaic censoring' subtype: "
-            f"verify visually and add the exact censor subtype for clean decoupling."
+            f"review censor_review.csv visually. Do not guess the subtype."
         )
     if tag_counts["censored"] / n >= 0.40 and censor_positions:
         med_cpos = sorted(censor_positions)[len(censor_positions) // 2]

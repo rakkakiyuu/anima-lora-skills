@@ -45,13 +45,14 @@ def check_selection(src,alpha):
 
 
 def snapshot(run,meta):
-    files={}
+    files={str(p):sha(p) for p in Path(meta["source_dataset"]).glob("*.txt")}
     for subset in meta["subsets"]:
         folder=Path(subset["image_dir"])
         for p in folder.iterdir():
             if p.suffix.lower() in EXT or p.suffix.lower()==".txt":
                 files[str(p)]=sha(p)
-    return dict(files=files,config=sha(run/"dataset.toml"),metadata=sha(run/"dataset_meta.json"))
+    return dict(files=files,censor_review=sha(Path(meta["source_dataset"]).parent/"censor_review.csv"),
+                config=sha(run/"dataset.toml"),metadata=sha(run/"dataset_meta.json"))
 
 
 def verify(run,arch=None):

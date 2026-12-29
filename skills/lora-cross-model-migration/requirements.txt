@@ -1,0 +1,3 @@
+# Offline inventory, plans and CLI regression suite
+Pillow>=10
+numpy>=1.24

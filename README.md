@@ -1,5 +1,7 @@
 # Anima LoRA Skills
 
+[画风技能中文使用说明](skills/style-lora-training/references/usage.zh-CN.md) · [Character migration](skills/lora-cross-model-migration/README.md) · [Changes](CHANGELOG.md)
+
 Ready-to-use **Agent Skills** and reproducible cross-platform pipelines for **Anima (`anima-base-v1.0`)** and **SDXL / Illustrious / NoobAI** LoRA workflows.
 
 Clone once, fill one `config.json`, and run directly in **Antigravity**, **Codex**, **Claude Code**, or as standalone CLI tools on **Windows / Linux / macOS**.
@@ -10,8 +12,8 @@ Clone once, fill one `config.json`, and run directly in **Antigravity**, **Codex
 
 | Skill | Purpose | Supported Architectures | Key Highlights |
 | :--- | :--- | :--- | :--- |
-| [**`style-lora-training`**](skills/style-lora-training/README.md) | Artist-agnostic **Style LoRA** training, SVD weight forensics, and 3-probe visual evaluation | **Anima Base 1.0**, **SDXL / Illustrious / NoobAI** | ComfyUI-native `train_llm_adapter` + real Rectified-Flow `noise_offset` hook + `shift=2.5` + block-wise LR weighting to prevent viewpoint (`from behind`) collapse and dark-shadow lock-in; BPP thumbnail & censor-tag separation auditing; prepare-only safe default |
-| [**`lora-cross-model-migration`**](skills/lora-cross-model-migration/README.md) | Distill existing **Character LoRAs** (single- or multi-outfit) from SDXL/Illustrious/Pony into Anima | **SDXL / Illustrious / Pony → Anima Base 1.0** | 24 visually-audited Danbooru artist pool + no-artist `REF` consistency anchor + 3-layer prompting + Pure DiT `Prodigy` with `multires_noise`, a rank-32 baseline and independent checkpoint review, paired comparisons at a configurable strength (default `0.8`) |
+| [**`style-lora-training`**](skills/style-lora-training/README.md) | Artist-agnostic **Style LoRA** training, SVD weight forensics, and 3-probe visual evaluation | **Anima Base 1.0**, **SDXL / Illustrious / NoobAI** | User-selected periods, reviewed variants, caption checks, prepare-only plans and evaluation against held-out works |
+| [**`lora-cross-model-migration`**](skills/lora-cross-model-migration/README.md) | Distill existing **Character LoRAs** (single- or multi-outfit) from SDXL/Illustrious/Pony into Anima | **SDXL / Illustrious / Pony → Anima Base 1.0** | Configurable teacher prompting + no-artist `REF` consistency anchor + 3-layer prompting + Pure DiT `Prodigy` with `multires_noise`, a rank-32 baseline and independent checkpoint review, paired comparisons at a configurable strength (default `0.8`) |
 
 Each skill under `skills/` is packaged separately (has its own `SKILL.md`, `README.md`, `agents/openai.yaml`, `config.example.json`, `scripts/`, and `references/`), while automatically inheriting the shared root `config.json` when installed from this repository.
 
@@ -27,6 +29,8 @@ cd anima-lora-skills
 ```
 
 ### 2. Run the 1-click installer
+
+Codex honors `CODEX_HOME`. Force mode renames existing skills to sibling backups. Move backups out of the skill search path before restarting your agent. Preserve any private configuration separately.
 
 The installer links both skills into your installed Agent skill directories (`~/.gemini/config/skills`, `~/.codex/skills`, `~/.claude/skills`) and creates a shared `config.json` from `config.example.json`.
 
@@ -95,6 +99,10 @@ anima-lora-skills/
 ---
 
 ## Hardware & Software Prerequisites
+
+Offline review and planning require Python 3.10+ and `python -m pip install -r requirements.txt` in a fresh virtual environment. The optional detector uses `skills/style-lora-training/requirements-ocr.txt` and a local DB ONNX file. Install GPU packages separately in the configured training environment following the chosen backend's requirements. Include safetensors and tokenizers. WD14 uses a separate runtime with Pillow, numpy and onnxruntime or onnxruntime-gpu. Preflight checks paths and module availability only. Check CUDA and backend compatibility separately. Models and third-party environments are external.
+
+For training and rendering
 
 - **GPU**: NVIDIA GPU with BF16 support (**8 GB VRAM minimum** with `--blocks_to_swap 16` + cached latents/TE outputs; 12–16 GB+ recommended for faster training).
 - **ComfyUI**: Local installation with:

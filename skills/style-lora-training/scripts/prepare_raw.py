@@ -1,19 +1,18 @@
 """Quality-first multi-source raw image screening, deduplication, and normalization.
 
 Key design lessons encoded from real-world artist corpora:
-  1. Sort highest-quality candidates FIRST (>=1000px, high BPP, lossless PNG) before
-     dHash deduplication so high-resolution originals automatically supersede compressed
-     thumbnails across sources (never let alphabetical order keep a 50KB thumbnail).
+  1. Keep pixel-distinct versions by default. Use quality and similarity hints to review variants.
   2. Separate monochrome/uncolored sketches (chroma pixel share < threshold) and
      low-BPP compressed thumbnails (<768px & <1.2 BPP) cleanly without deleting raw files.
   3. Never upscale during normalization: only downscale oversized originals (> --max-short,
      default 1280px, aligned to multiples of 16) to fast, clean RGB PNGs.
-  4. Flag dHash 5..8 near-diff clusters in _source_map.tsv to speed up Pass-1 review of
+  4. Flag dHash 0..8 near-diff clusters in _source_map.tsv to speed up Pass-1 review of
      multi-page expression/text variants (e.g. Pixiv multi-page diffs).
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import collections
 import json
 import sys
@@ -54,7 +53,7 @@ def main() -> int:
     ap.add_argument("--max-short", type=int, default=1280, help="Downscale short side above this (default 1280, never upscales)")
     ap.add_argument("--thumb-bpp", type=float, default=1.20, help="BPP threshold below which <min-short images are flagged as compressed thumbnails")
     ap.add_argument("--min-color-share", type=float, default=0, help="Optional: drop monochrome/uncolored below this chroma share (0 to disable)")
-    ap.add_argument("--dupe-dist", type=int, default=4, help="64-bit dHash Hamming distance for exact/near-exact dedup (default 4)")
+    ap.add_argument("--dupe-dist", type=int, default=-1, help="Optional lossy dHash threshold. Default keeps all pixel differences")
     ap.add_argument("--diff-dist", type=int, default=8, help="64-bit dHash Hamming distance to flag variant/diff clusters (default 8)")
     ap.add_argument("--dry-run", action="store_true", help="Scan and print statistics without writing images")
     args = ap.parse_args()
@@ -67,6 +66,8 @@ def main() -> int:
         p = Path(pstr).expanduser().resolve()
         if not p.is_dir():
             raise FileNotFoundError(f"Source folder not found: {p}")
+        if not lbl.strip().replace("-","").replace("_","").isalnum():
+            ap.error("Use letters, digits, underscores or hyphens for source labels")
         sources.append((lbl.strip(), p))
 
     records: list[dict] = []
@@ -83,6 +84,7 @@ def main() -> int:
                     im = ImageOps.exif_transpose(im)
                     w, h = im.size
                     h64 = _dhash(im, 8)
+                    pixels = hashlib.sha256(im.convert("RGBA").tobytes()).digest()
                     cshare = _color_share(im)
             except Exception:
                 unreadable += 1
@@ -101,7 +103,7 @@ def main() -> int:
                 "source": lbl, "path": str(f), "name": f.name, "ext": f.suffix.lower(),
                 "w": w, "h": h, "short": short, "kb": round(sz / 1024.0, 1),
                 "bpp": round(bpp, 2), "color_share": round(cshare, 4),
-                "h64": h64, "qscore": qscore,
+                "h64": h64, "qscore": qscore, "pixel_key": (w,h,pixels),
             })
 
     if not records:
@@ -112,11 +114,12 @@ def main() -> int:
     records.sort(key=lambda r: (-r["qscore"], r["source"], r["name"]))
     unique: list[dict] = []
     kept_hashes: list[int] = []
+    seen = {}
     dups = 0
     upgraded_thumbs = 0
     for r in records:
-        hit_idx = -1
-        for i, kh in enumerate(kept_hashes):
+        hit_idx = seen.get(r["pixel_key"], -1)
+        for i, kh in enumerate(kept_hashes if args.dupe_dist >= 0 else []):
             if (r["h64"] ^ kh).bit_count() <= args.dupe_dist:
                 hit_idx = i
                 break
@@ -125,6 +128,7 @@ def main() -> int:
             if r["short"] < args.min_short and unique[hit_idx]["short"] >= 1000:
                 upgraded_thumbs += 1
         else:
+            seen[r["pixel_key"]] = len(unique)
             unique.append(r)
             kept_hashes.append(r["h64"])
 
@@ -164,7 +168,7 @@ def main() -> int:
             reps.append(r)
 
     dst = args.out.resolve()
-    dst.mkdir(parents=True, exist_ok=True)
+    dst.mkdir(parents=True, exist_ok=False)
     rows = ["stem\tsource\torig_name\torig_w\torig_h\torig_bpp\tnew_w\tnew_h\tnear_diff_of\torig_path"]
     for idx, r in enumerate(hd_keep, 1):
         prefix = r["source"][:3].lower()

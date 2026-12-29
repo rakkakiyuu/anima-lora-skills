@@ -20,7 +20,7 @@ Confirms `sd-scripts`, Python runtime, base checkpoints/VAE/text encoder, and (i
 
 Follow [the curation protocol](curation.md). Scan originals, present possible periods and appearance groups, obtain the user’s selection and complete the review. Inspect derived files and caption them before proceeding. Do not use a color filter to discard the target medium.
 
-After WD14 tagging (use `WD14_FORCE_CPU=1` and `PYTHONPATH=<sd_scripts_dir>` to run on CPU without touching an active GPU job, and prepend your trigger without UTF-8 BOM), run the audit and build bounded 413-safe contact sheets:
+After manual or optional WD14 tagging, verify the trigger and complete selected/censor_review.csv as described in [curation](curation.md). Then run the audit and build bounded 413-safe contact sheets:
 
 ```bash
 python -B scripts/audit_dataset.py selected/train \
@@ -48,7 +48,7 @@ python -B scripts/freeze_dataset.py selected/train \
   --arch anima --no-shuffle
 ```
 
-Optional quality filter (e.g. build a lossless-only run without modifying your source folder, using hardlinks/copies):
+Optional quality filter (e.g. filter on image size and encoded density without modifying your source folder, using hardlinks/copies):
 
 ```bash
 python -B scripts/freeze_dataset.py selected/train \

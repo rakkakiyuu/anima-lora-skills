@@ -40,7 +40,7 @@ Edit review.csv, keeping its row identifiers and evidence columns intact. Comple
 python -B scripts/curate.py select review selected --confirmed-range START END
 ```
 
-- `keep` selects one usable original per work by default. Multiple genuinely different pages may share a split only after explicit review of both rows (distinct=yes). Choose the cleanest high-quality version. Verify captions even if copied.
+- `keep` selects one usable original per work by default. For small sets, keep informative differences even in a small region, such as a change in expression, hand position or lighting. Record why each adds information. Check work_families and effective_images_by_family in dataset_meta.json after repeats. Near hashes are advisory. Avoid lossy --dupe-dist in prepare_raw.py. Multiple genuinely different variants may share a split only after explicit review of both rows (distinct=yes). Choose the cleanest high-quality version. Verify captions even if copied.
 - `holdout` reserves an independent original outside training. Reserve separate examples for screening and confirmation. The command checks work identity and close visual matches. For unrelated images with a hash collision mark both distinct columns yes only after inspecting them. Check remaining approximate matches manually.
 - `exclude` keeps source files intact. Review low chroma, sparse marks, unpainted areas, layered sketches, backgrounds and intended negative space against the requested medium. Color statistics do not determine whether work is finished.
 - `crop` takes one or more reviewed rectangles from a single original, for instance independent comic panels or a clean illustration inside a layout. Inspect for cut anatomy, retained bubbles, seams, subtitles or layout fragments. Irregular gutters may need manual boxes. Never copy a page caption onto a panel.
@@ -49,6 +49,8 @@ python -B scripts/curate.py select review selected --confirmed-range START END
 For crop and mask set boxes to a JSON list such as `[[12,20,400,500],[420,20,810,500]]`. Use EXIF-oriented original pixel coordinates, left/top inclusive and right/bottom exclusive. Suggestions in inventory.json are not applied automatically. Review derived PNGs and write independent captions before freezing. Re-run selection into a new directory for corrections.
 
 ## 4. Freeze and verify
+
+Inspect final crops and images. Use comma-separated UTF-8 captions with the trigger first. In selected/censor_review.csv set decision to mosaic, bar, both or generic for actual censorship, even if WD14 missed it. These add censored and the applicable subtype tags (mosaic censoring or bar censor) and remove conflicting uncensored. Use none to clear false positives. Blank retains unflagged captions. Existing positive labels require review. Pixelation alone does not establish censorship. No automatic mosaic detector is included. Older selections without this file need a fresh selection and caption review.
 
 ```sh
 python -B scripts/audit_dataset.py selected/train --out review/audit.json

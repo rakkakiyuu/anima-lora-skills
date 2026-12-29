@@ -37,9 +37,10 @@ if (-not (Test-Path -LiteralPath $RootCfg) -and (Test-Path -LiteralPath $RootExa
 }
 
 # 2. Resolve destination skill roots
+$CodexRoot = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME ".codex" }
 $TargetMap = [ordered]@{
     antigravity = Join-Path $HOME ".gemini\config\skills"
-    codex       = Join-Path $HOME ".codex\skills"
+    codex       = Join-Path $CodexRoot "skills"
     claude      = Join-Path $HOME ".claude\skills"
 }
 
@@ -65,12 +66,9 @@ foreach ($t in $SelectedTargets) {
                 Write-Host "[skip]   $t/$skill already exists ($dst). Re-run with -Force to replace." -ForegroundColor DarkYellow
                 continue
             }
-            $item = Get-Item -LiteralPath $dst -Force
-            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
-                cmd /c rmdir "$dst" | Out-Null
-            } else {
-                Remove-Item -LiteralPath $dst -Recurse -Force
-            }
+            $backup = "$dst.backup-$([guid]::NewGuid().ToString('N'))"
+            Rename-Item -LiteralPath $dst -NewName (Split-Path -Leaf $backup) -ErrorAction Stop
+            Write-Host "[backup] $backup"
         }
 
         if ($Mode -eq "link") {

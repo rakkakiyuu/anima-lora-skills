@@ -293,6 +293,18 @@ class Contracts(unittest.TestCase):
         self.cli(cli,"select",audit,self.d/"out3","--confirmed-all",fails=True)
 
 
+    def test_close_variants(self):
+        src = self.d / "editions"
+        src.mkdir()
+        a = Image.new("RGB", (96, 96), "gray")
+        a.save(src / "a.png")
+        a.save(src / "copy.png")
+        a.paste((128, 0, 0), (3, 8, 10, 12))
+        a.save(src / "b.png")
+        dst = self.d / "review"
+        self.cli(S/"prepare_raw.py", "--source", f"pool={src}", "--out", dst, "--min-short", 64)
+        self.assertEqual(len(list(dst.glob("*.png"))), 2)
+
     def test_style_scope_freeze(self):
         import csv
         raw, audit, chosen, run = [self.d/n for n in ("raw", "audit", "chosen", "run")]
@@ -302,7 +314,9 @@ class Contracts(unittest.TestCase):
             (raw/f"{i:02}.txt").write_text("sample")
         cmd = [S/"freeze_dataset.py",chosen/"train","--out",run,"--arch","anima","--no-shuffle"]
         self.cli(cmd[0],raw,*cmd[2:],fails=True)
-        self.cli(S/"curate.py","scan",raw,audit)
+        meta = self.d/"works.json"
+        meta.write_text(json.dumps({"01.png":{"work":"pair"}, "02.png":{"work":"pair"}}))
+        self.cli(S/"curate.py","scan",raw,audit,"--metadata",meta)
         f=audit/"review.csv"
         with f.open(encoding="utf-8-sig") as stream:
             rows=list(csv.DictReader(stream))
@@ -314,8 +328,39 @@ class Contracts(unittest.TestCase):
             writer.writeheader()
             writer.writerows(rows)
         self.cli(S/"curate.py","select",audit,chosen,"--confirmed-all")
+        # Use a subtype in both WD14 and caption spelling, plus a false positive.
+        a, b, c = sorted((chosen/"train").glob("*.txt"))[:3]
+        a.write_text("trigger, blue, mosaic_censoring, mosaic censoring, censored")
+        b.write_text("trigger, bar_censor, blue")
+        c.write_text("trigger, red")
+        review = chosen/"censor_review.csv"
+        with review.open(encoding="utf-8-sig") as stream:
+            tags = list(csv.DictReader(stream))
+        def tagfile():
+            with review.open("w", newline="") as stream:
+                writer = csv.DictWriter(stream, fieldnames=list(tags[0]))
+                writer.writeheader()
+                writer.writerows(tags)
+        self.assertIn("censor_review", self.cli(*cmd, fails=True))
+        tags[0]["decision"] = "mosaic"
+        tags[1]["decision"] = "none"
+        tags[2]["decision"] = "both"
+        tagfile()
         self.cli(*cmd)
+        stats = json.loads((run/"dataset_meta.json").read_text())
+        self.assertEqual(stats["work_families"], 15)
+        self.assertEqual(sorted(stats["effective_images_by_family"].values()), [1]*14+[2])
+        subset = run/"subset_filtered"
+        self.assertEqual((subset/a.name).read_text().strip(), "trigger, censored, mosaic censoring, blue")
+        self.assertEqual((subset/b.name).read_text().strip(), "trigger, blue")
+        self.assertEqual((subset/c.name).read_text().strip(), "trigger, censored, bar censor, mosaic censoring, red")
+        self.assertIn("mosaic_censoring", a.read_text())
         self.cli(S/"selection.py",run)
+        tags[1]["decision"] = "bar"
+        tagfile()
+        self.cli(S/"selection.py",run,fails=True)
+        tags[1]["decision"] = "none"
+        tagfile()
         next((chosen/"train").glob("*.txt")).write_text("changed")
         self.cli(S/"selection.py",run,fails=True)
         next((chosen/"train").glob("*.png")).write_bytes(b"changed")

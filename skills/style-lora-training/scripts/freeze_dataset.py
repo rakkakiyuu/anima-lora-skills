@@ -36,17 +36,19 @@ def _link_or_copy(src: Path, dst: Path) -> None:
         shutil.copy2(src, dst)
 
 
-def _write_caption(src: Path, dst: Path, *, promote_censor: bool) -> None:
+def _write_caption(src: Path, dst: Path, *, promote_censor: bool, choice: str) -> None:
     dst.parent.mkdir(parents=True, exist_ok=True)
     if dst.exists():
         raise FileExistsError(dst)
-    if not promote_censor:
+    if not promote_censor and not choice:
         _link_or_copy(src, dst)
         return
     tags = [t.strip() for t in src.read_text(encoding="utf-8-sig", errors="replace").split(",") if t.strip()]
     if not tags:
         dst.write_text("", encoding="utf-8")
         return
+    from caption_review import resolve
+    tags = resolve(tags,choice)
     lower_map = {t.lower(): t for t in tags}
     c_present = [lower_map[c] for c in CENSOR_PROMOTE_ORDER if c in lower_map]
     if not c_present:
@@ -86,7 +88,10 @@ def main() -> int:
 
     sys.path.insert(0,str(Path(__file__).resolve().parent))
     from selection import check_selection, snapshot
+    from caption_review import decisions, resolve
     selection_hash = check_selection(src_dir,args.alpha_mask)
+    records = json.loads((src_dir.parent/"selection.json").read_text(encoding="utf8"))["files"]
+    choices = decisions(src_dir, records)
     if out_dir.is_relative_to(src_dir.parent) or src_dir.parent.is_relative_to(out_dir):
         raise ValueError("Use a separate run directory")
     if any((out_dir/name).exists() for name in ("subset_all","subset_major","subset_minor","subset_filtered","dataset.toml","selection-lock.json")):
@@ -110,7 +115,8 @@ def main() -> int:
         if short < args.min_short_side or bpp < args.min_bpp:
             skipped += 1
             continue
-        tags = {t.strip().lower() for t in cap.read_text(encoding="utf-8-sig", errors="replace").split(",") if t.strip()}
+        words = [t.strip() for t in cap.read_text(encoding="utf-8-sig").split(",") if t.strip()]
+        tags = {t.lower() for t in resolve(words, choices.get(cap.name))}
         kept.append((imf, short, bpp, tags))
 
     if len(kept) < 16:
@@ -127,6 +133,7 @@ def main() -> int:
         (args.min_short_side > 0)
         or (args.min_bpp > 0.0)
         or bool(args.balance_tag.strip())
+        or bool(choices)
         or args.promote_censor_tags
     )
     subsets: list[dict] = []
@@ -141,7 +148,7 @@ def main() -> int:
             sub_dir = out_dir / "subset_all"
             for imf, _, _, _ in kept:
                 _link_or_copy(imf, sub_dir / imf.name)
-                _write_caption(imf.with_suffix(".txt"), sub_dir / imf.with_suffix(".txt").name, promote_censor=args.promote_censor_tags)
+                _write_caption(imf.with_suffix(".txt"), sub_dir / imf.with_suffix(".txt").name, promote_censor=args.promote_censor_tags, choice=choices.get(imf.with_suffix(".txt").name, ""))
             subsets.append({"image_dir": sub_dir, "num_repeats": 1, "images": len(kept), "role": "filtered_all"})
         else:
             # Compute integer repeat multiplier for minor subset so major/(major + minor*rep) <= max_share
@@ -152,13 +159,13 @@ def main() -> int:
                 sub_dir = out_dir / f"subset_{role}"
                 for imf, _, _, _ in group:
                     _link_or_copy(imf, sub_dir / imf.name)
-                    _write_caption(imf.with_suffix(".txt"), sub_dir / imf.with_suffix(".txt").name, promote_censor=args.promote_censor_tags)
+                    _write_caption(imf.with_suffix(".txt"), sub_dir / imf.with_suffix(".txt").name, promote_censor=args.promote_censor_tags, choice=choices.get(imf.with_suffix(".txt").name, ""))
                 subsets.append({"image_dir": sub_dir, "num_repeats": rep, "images": len(group), "role": role})
     else:
         sub_dir = out_dir / "subset_filtered"
         for imf, _, _, _ in kept:
             _link_or_copy(imf, sub_dir / imf.name)
-            _write_caption(imf.with_suffix(".txt"), sub_dir / imf.with_suffix(".txt").name, promote_censor=args.promote_censor_tags)
+            _write_caption(imf.with_suffix(".txt"), sub_dir / imf.with_suffix(".txt").name, promote_censor=args.promote_censor_tags, choice=choices.get(imf.with_suffix(".txt").name, ""))
         subsets.append({"image_dir": sub_dir, "num_repeats": 1, "images": len(kept), "role": "filtered"})
 
     shuffle_val = "false" if args.no_shuffle else "true"
@@ -193,7 +200,17 @@ def main() -> int:
     toml_path.write_text(toml_text, encoding="utf-8")
 
     eff_images = sum(s["images"] * s["num_repeats"] for s in subsets)
+    family = {Path(r["file"]).name: str(r["family"]) for r in records}
+    exposure = {}
+    for subset in subsets:
+        for image in Path(subset["image_dir"]).iterdir():
+            if image.suffix.lower() in IMAGE_EXTS:
+                key = family[image.name]
+                exposure[key] = exposure.get(key, 0) + subset["num_repeats"]
     meta = {
+        "work_families": len(exposure),
+        "effective_images_by_family": exposure,
+        "reviewed_censor_tags": choices,
         "selection_sha256": selection_hash,
         "source_dataset": str(src_dir),
         "arch": args.arch,
