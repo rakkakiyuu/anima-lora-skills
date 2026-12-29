@@ -280,9 +280,23 @@ class Contracts(unittest.TestCase):
         self.assertEqual(json.loads(self.cli(*cmd))["action"],"confirm")
         self.cli(*cmd,"--confirm",*paths[:2],fails=True)
         self.assertEqual(json.loads(self.cli(*cmd,"--confirm",*paths[2:]))["action"],"deliver")
-        rows[-1]["checks"]["control"]="fail"
-        path.write_text(json.dumps(rows))
-        self.assertEqual(json.loads(self.cli(*cmd,"--confirm",*paths[2:]))["action"],"diagnose")
+        checks = rows[-1]["checks"]
+        def result():
+            path.write_text(json.dumps(rows))
+            return json.loads(self.cli(*cmd, "--confirm", *paths[2:]))
+        checks["control"] = "fail"
+        self.assertEqual(result()["action"], "deliver")
+        self.assertEqual(len(result()["control_notes"]), 1)
+        checks["leakage"] = "fail"
+        self.assertEqual(result()["action"], "review")
+        checks["pollution"] = "pass"
+        self.assertEqual(result()["action"], "deliver")
+        for field in ("pollution", "style", "integrity"):
+            checks[field] = "fail"
+            self.assertEqual(result()["action"], "diagnose")
+            checks[field] = "pass"
+        checks["control"] = "unknown"
+        self.assertEqual(result()["action"], "review")
         weight.write_bytes(b"other")
         self.cli(*cmd,fails=True)
 

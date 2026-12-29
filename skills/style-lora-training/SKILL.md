@@ -11,7 +11,7 @@ An open-source, artist-agnostic pipeline for training **style LoRAs** on **Illus
 
 ## Acceptance standard v1.0
 
-Follow [the validation protocol](references/validation.md) before choosing the recipe. Declare mandatory style and controllability checks separately. Reserve unseen work families and seeds for confirmation. Use `scripts/audit_review.py` to check the review matrix. Include all target checkpoints in scope or report coverage separately. The evaluator takes one seed offset per invocation. Repeat with another `--seed` and separate output directory to cover each case twice.
+Follow [the validation protocol](references/validation.md) before choosing the recipe. Declare style, absence of pollution and integrity as required checks in the generic matrix. Keep ordinary control deviations in a separate advisory report. Reserve unseen work families and seeds for confirmation. Use `scripts/audit_review.py` to check the review matrix. Include all target checkpoints in scope or report coverage separately. The evaluator takes one seed offset per invocation. Repeat with another `--seed` and separate output directory to cover each case twice.
 
 ## Choose evidence before presets
 
@@ -63,7 +63,14 @@ Use `eval_style.py --probes probes.json --references originals --weights 0,1 --d
 
 Freeze a reference set outside training, including related variants. Record the intended linework, palette and texture. For an existing baseline, retain its weight hash, trigger, architecture, adapter flags, effective samples, optimizer steps and schedule. Re-render it under the same settings. Historical grids with different samplers are illustrative only. The Anima LLM adapter is separate from text encoder training. Compare adapter on/off only on identical frozen data and schedules.
 
-Run the reference workflow above with all three probes, `--weights 0,0.7,0.8` and separate output folders. Use e.g. seed starts 100 and 200 for screening, 300 and 400 for confirmation. Keep seed ranges disjoint. After authorized rendering inspect each pair against its original. In each eval_plan.json set candidate checks to pass or fail for style (target features), control (pose and requested outfit), leakage (pass requires no unwanted motifs, text or copying), integrity (usable anatomy and image). Leave uncertain checks unknown. Preserve every failure.
+Run the reference workflow above with all three probes, `--weights 0,0.7,0.8` and separate output folders. Use e.g. seed starts 100 and 200 for screening, 300 and 400 for confirmation. Keep seed ranges disjoint. After authorized rendering inspect each pair against its original. Compare with the matched base before assigning blame. Record pass, fail or unknown for each candidate in eval_plan.json. All four ratings are required.
+
+- **style** is primary. Judge the intended linework, palette, shading and texture against the reference. Matching the subject alone is insufficient.
+- **pollution** passes when the image is clean. Fail for visible unwanted text, signature-like marks, stamps, watermarks, copied design fragments or intrusive recurring subjects that replace the requested content. Ignore ordinary decoration, a missing button, a small accessory or a slight pose change. If the base shows the same artifact, record that fact and retest the affected probe with a clean baseline before attributing it to training.
+- **control** records prompt fidelity. A missed angle, gaze, garment or detail is advisory, even when the base follows it. Report recurring limitations. If the user explicitly requires a particular view or outfit, check that requirement separately before delivery.
+- **integrity** fails for major defects that render the image unusable. Minor rendering imperfections are advisory.
+
+Legacy leakage failures require visual reclassification as pollution. Never relabel all of them automatically. Preserve the original ratings and record the visual reason for changes. Preserve every failure.
 
 ```sh
 python -B scripts/weights.py WEIGHT --json-out health.json
@@ -71,4 +78,4 @@ python -B scripts/style_review.py WEIGHT health.json --strength 0.8 --screen s1/
 python -B scripts/style_review.py WEIGHT health.json --strength 0.8 --screen s1/eval_plan.json s2/eval_plan.json --confirm c1/eval_plan.json c2/eval_plan.json
 ```
 
-Screen each checkpoint and strength independently. Among those returning confirm, choose the closest reference match with least control loss, breaking ties by lower strength then earlier epoch. Lock selection before viewing confirmation. The checker requires at least two probes and two seed plans per phase. Never omit a required probe. Review means incomplete ratings. Diagnose weak style by checking references, trigger and exposure. For leakage inspect duplicates, frequency and captions, then try an earlier checkpoint or lower strength. Re-screen after changes and reserve fresh confirmation seeds. Only deliver after deliver status and manual inspection. Include hashes, settings, scope, failures and grids with the recommended weight. Keep private originals local. No automatic publishing or training.
+Screen each checkpoint and strength independently. Among those returning confirm, choose the closest reference match with least control loss, breaking ties by lower strength then earlier epoch. Lock selection before viewing confirmation. The checker requires at least two probes and two seed plans per phase. Never omit a required probe. Review means incomplete ratings. Diagnose weak style by checking references, trigger and exposure. For pollution inspect duplicates, frequency and captions, then try an earlier checkpoint or lower strength. Re-screen after changes and reserve fresh confirmation seeds. Only deliver after deliver status and manual inspection. Include hashes, settings, scope, failures and grids with the recommended weight. Keep private originals local. No automatic publishing or training.

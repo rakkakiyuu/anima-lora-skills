@@ -39,11 +39,12 @@ def decide(weight, health, strength, screen, confirm):
     require(audit["sha256"] == sha and audit["modules"] > 0 and audit["nan_inf"] == 0, "invalid weight audit")
     require(0 < strength < float("inf"), "expected positive strength")
     signatures, seen_images, seen_seeds = {}, set(), set()
+    control_notes = []
     expected = None
     for phase, paths in (("screen", screen), ("confirm", confirm)):
         if not paths:
             if phase == "confirm":
-                return dict(action="confirm", eligible=False, weight_sha256=sha)
+                return dict(action="confirm", eligible=False, weight_sha256=sha, control_notes=control_notes)
             raise ValueError("missing screening data")
         require(len(paths) >= 2, "two independent plans required per phase")
         failures, pending = [], []
@@ -80,17 +81,23 @@ def decide(weight, health, strength, screen, confirm):
                 seen_seeds.add(seed)
                 for field in ("negative","checkpoint","steps","cfg","width","height","reference_sha256"):
                     require(row[field] == pair[0][field], "base settings mismatch")
-                for field in ("style", "control", "leakage", "integrity"):
-                    result = row.get("checks", {}).get(field)
+                checks = row.get("checks", {})
+                for field in ("style", "control", "pollution", "integrity"):
+                    result = checks.get(field)
+                    # Old leakage failures mixed harmless variation with real contamination.
+                    if field == "pollution" and field not in checks and checks.get("leakage") == "pass":
+                        result = "pass"
                     label = f"{phase} {key} seed {seed} {field}"
-                    if result == "fail":
+                    if result == "fail" and field == "control":
+                        control_notes.append(label)
+                    elif result == "fail":
                         failures.append(label)
                     elif result != "pass":
                         pending.append(label)
         if failures or pending:
             return dict(action="diagnose" if failures else "review", eligible=False,
-                        failed=failures, pending=pending, weight_sha256=sha)
-    return dict(action="deliver", eligible=True, strength=strength, weight_sha256=sha)
+                        failed=failures, pending=pending, weight_sha256=sha, control_notes=control_notes)
+    return dict(action="deliver", eligible=True, strength=strength, weight_sha256=sha, control_notes=control_notes)
 
 
 if __name__ == "__main__":
