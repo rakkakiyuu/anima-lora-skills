@@ -201,7 +201,7 @@ def main() -> int:
                     lora_sha256=weight_sha,
                     reference_sha256=hashlib.sha256(Path(ref).read_bytes()).hexdigest() if ref else None)
         if ref and item["weight"]:
-            item["checks"] = dict.fromkeys(("style","control","pollution","integrity"), "unknown")
+            item["checks"] = dict.fromkeys(("style","pollution","integrity"), "unknown")
     port = int(cfg.get("comfyui_port", 18282))
     out_dir = args.out.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)

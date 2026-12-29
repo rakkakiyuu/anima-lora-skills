@@ -275,7 +275,7 @@ class Contracts(unittest.TestCase):
         for path in paths:
             rows=json.loads(path.read_text())
             for row in rows:
-                row["checks"]=dict(style="pass",control="pass",leakage="pass",integrity="pass")
+                row["checks"]=dict(style="pass",leakage="pass",integrity="pass")
             path.write_text(json.dumps(rows))
         self.assertEqual(json.loads(self.cli(*cmd))["action"],"confirm")
         self.cli(*cmd,"--confirm",*paths[:2],fails=True)
@@ -286,7 +286,7 @@ class Contracts(unittest.TestCase):
             return json.loads(self.cli(*cmd, "--confirm", *paths[2:]))
         checks["control"] = "fail"
         self.assertEqual(result()["action"], "deliver")
-        self.assertEqual(len(result()["control_notes"]), 1)
+        self.assertNotIn("control_notes", result())
         checks["leakage"] = "fail"
         self.assertEqual(result()["action"], "review")
         checks["pollution"] = "pass"
@@ -296,7 +296,7 @@ class Contracts(unittest.TestCase):
             self.assertEqual(result()["action"], "diagnose")
             checks[field] = "pass"
         checks["control"] = "unknown"
-        self.assertEqual(result()["action"], "review")
+        self.assertEqual(result()["action"], "deliver")
         weight.write_bytes(b"other")
         self.cli(*cmd,fails=True)
 
