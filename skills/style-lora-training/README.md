@@ -1,6 +1,8 @@
 # Style LoRA Training
 
-[中文使用说明](references/usage.zh-CN.md) · [Source review](references/curation.md) · [Runbook](references/runbook.md) · [Agent instructions](SKILL.md)
+[English](references/usage.md) · [简体中文](references/usage.zh-CN.md) · [日本語](references/usage.ja-JP.md)
+
+[Source review](references/curation.md) · [Runbook](references/runbook.md) · [Agent instructions](SKILL.md)
 
 Run commands from this folder with Python 3.10+. For a standalone install copy config.example.json to config.json and edit local paths. Keep data and outputs outside the public repository.
 

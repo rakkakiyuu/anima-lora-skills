@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1
+
+- English, Simplified Chinese and Japanese quick starts and standalone guides for both skills.
+- Clarify source grouping, local variants and the limits of automatic tag suggestions. No change to training parameters or review thresholds.
+
 ## 1.3.0
 
 - Review dated works, visual groups and possible contamination before selecting a user-approved scope. Optional local CPU text detection requires separate weights.
@@ -8,6 +13,11 @@
 - Style acceptance focuses on fidelity, image integrity and unwanted artifacts. Record prompt control separately.
 - Include offline requirements, configured-interpreter checks and a Chinese walkthrough. Copy installs support CODEX_HOME.
 - **Upgrade** Existing style runs remain previewable. For execution, repeat selection into a fresh directory, review the captions and freeze again. Back up local configuration before updating.
+
+## 1.3.1
+
+- English, Simplified Chinese and Japanese quick starts and standalone guides for both skills.
+- Clarify source grouping, local variants and the limits of automatic tag suggestions. No change to training parameters or review thresholds.
 
 ## 1.3.0
 

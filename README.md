@@ -1,6 +1,8 @@
 # Anima LoRA Skills
 
-[画风技能中文使用说明](skills/style-lora-training/references/usage.zh-CN.md) · [Character migration](skills/lora-cross-model-migration/README.md) · [Changes](CHANGELOG.md)
+[English](README.txt) · [简体中文](README.zh-CN.txt) · [日本語](README.ja-JP.txt)
+
+[Style guide](skills/style-lora-training/references/usage.md) · [Character migration guide](skills/lora-cross-model-migration/references/usage.md) · [Changes](CHANGELOG.md)
 
 Ready-to-use **Agent Skills** and reproducible cross-platform pipelines for **Anima (`anima-base-v1.0`)** and **SDXL / Illustrious / NoobAI** LoRA workflows.
 
@@ -126,7 +128,7 @@ For training and rendering
 
 Released under the [MIT License](LICENSE).
 
-## Release 1.2
+## Workflow and upgrades
 
 - Character migration requires a documented outfit target per group. Use the [checkpoint decision guide](skills/lora-cross-model-migration/references/training-parameters.md). Preview with `--plan-only`. An intermediate checkpoint and a shortened cosine run follow different schedules.
 - Start with the [offline style curation guide](skills/style-lora-training/references/curation.md). Scope confirmation and a new reviewed freeze are required before execution. Legacy plans remain previewable. Style training uses [architecture-specific presets](skills/style-lora-training/references/recipes.md). Preview before using `--execute`. Bring your own prompts, held-out references and inference checkpoint for visual evaluation.

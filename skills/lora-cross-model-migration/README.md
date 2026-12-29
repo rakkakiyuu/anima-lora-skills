@@ -1,5 +1,7 @@
 # LoRA Cross-Model Migration (SDXL / Illustrious / Pony → Anima)
 
+[English](references/usage.md) · [简体中文](references/usage.zh-CN.md) · [日本語](references/usage.ja-JP.md)
+
 An **Agent Skill** and reproducible cross-platform pipeline for distilling character LoRAs from **SDXL / Illustrious / Pony** into **Anima (`anima-base-v1.0`)** using paired source and target checks. The default comparison strength is `0.8`. Check compatibility with the intended style adapters separately.
 
 Works out of the box with **Antigravity**, **Codex**, **Claude Code**, or as a standalone CLI pipeline on **Windows / Linux / macOS**.

@@ -1,5 +1,7 @@
 # 画风 LoRA 使用说明
 
+[English](usage.md) · [简体中文](usage.zh-CN.md) · [日本語](usage.ja-JP.md)
+
 所有命令从解压后的 style-lora-training 目录运行。示例中的 originals、review、selected、run 代表你自己指定的本地目录，建议放在代码仓库外。路径有空格时加引号。使用有授权的作品，原图只读。以下步骤不会启动训练。
 
 ## 1. 建立清单
@@ -11,7 +13,7 @@ python -m pip install -r requirements.txt
 python -B scripts/curate.py scan originals review
 ```
 
-有日期或差分时建议在扫描命令末尾追加 `--metadata works.json`。[格式示例](curation.md)中各键为相对原图目录的路径，同一作品的不同版本填相同的 work。没有可靠日期可填空字符串。可选文字定位需安装 `python -m pip install -r requirements-ocr.txt`，扫描时追加 `--text-model detector.onnx` 并自行提供可信的 PP-OCRv3 DB 模型。
+有日期或差分时建议在扫描命令末尾追加 `--metadata works.json`。[格式示例](curation.md)中各键为相对原图目录的路径，同一作品的不同版本填相同的 work。同一投稿可能包含独立作品，先核对来源再归组。没有可靠日期可填空字符串。可选文字定位需安装 `python -m pip install -r requirements-ocr.txt`，扫描时追加 `--text-model detector.onnx` 并自行提供可信的 PP-OCRv3 DB 模型。
 
 打开 review/review.html，对照原图查看日期、无日期作品、分组和变化候选。比较同题材跨时期与同期不同题材的线条、形体、配色、光影和质感。避免把扫描质量、媒介或题材变化当成画风演变。展示样例和不确定处，等用户选定时期、视觉组或全部范围。已有明确选择就沿用。无法判断时保留待审。
 
